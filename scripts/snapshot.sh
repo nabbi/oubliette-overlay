@@ -25,7 +25,7 @@ cache=${XDG_CACHE_HOME:-$HOME/.cache}/oubliette
 usage() { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit "$1"; }
 case ${1:-} in
 zoneminder) url=https://github.com/ZoneMinder/zoneminder; var=MY_ZM_COMMIT ;;
-zm-api) url=https://github.com/SteveGilvarry/zm-api; var=ZM_API_COMMIT ;;
+zm-api) url=https://github.com/ZoneMinder/zm-api; var=ZM_API_COMMIT ;;
 -h|--help) usage 0 ;;
 *) usage 2 ;;
 esac
@@ -37,6 +37,8 @@ branch=master
 
 up=$cache/$name.git
 [ -d "$up" ] || git clone -q --bare --filter=blob:none "$url" "$up"
+# A cache cloned from an old upstream (zm-api: SteveGilvarry's fork until 2026-11) follows the new one.
+git -C "$up" remote set-url origin "$url"
 git -C "$up" fetch -q origin "+refs/heads/$branch:refs/heads/$branch"
 
 if [ -z "$pick" ]; then
