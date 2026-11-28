@@ -1,7 +1,9 @@
 #!/bin/sh
 # Rootless check of the oubliette README setup: a private PORTAGE_CONFIGROOT with
-# the README's repos.conf, portage's own git sync over anonymous https, then
-# fetch/unpack/prepare of each USE variant from the synced copy. Writes only
+# the README's repos.conf, portage's own git sync over anonymous https, the
+# install lines of www-misc/zoneminder/README.md and www-misc/zm-api/README.md
+# resolved per series, then fetch/unpack/prepare of each USE variant from the
+# synced copy. OUBLIETTE_SYNC_URI=file://$PWD tests local commits before a push. Writes only
 # under $SB (~/.cache: /tmp is noexec). Host gentoo and oubliette repos are
 # read, never synced.
 set -u
@@ -54,43 +56,63 @@ else
 fi
 R=$SB/repos/oubliette
 
-echo "== resolution (README step 3, fresh stable host)"
-README=$R/README.md
-[ -n "${README_OVERRIDE:-}" ] && README=$README_OVERRIDE
-# the README's dependency block, run against the sandbox instead of /etc/portage
-for f in package.accept_keywords/zoneminder-deps package.use/zoneminder-php; do
-	sed -n "\#^cat > /etc/portage/$f <<'EOF'#,/^EOF\$/p" "$README"
-done | sed "s#/etc/portage#$SB/etc/portage#" > "$SB/deps.sh"
+echo "== resolution (www-misc/zoneminder/README.md, fresh stable host)"
+ZR=$R/www-misc/zoneminder/README.md
+AR=$R/www-misc/zm-api/README.md
+K=$SB/etc/portage/package.accept_keywords
+mkdir -p "$SB/etc/portage/package.mask"
+# the first ```shell block after heading $2 of README $1, aimed at the sandbox
+block() {
+	awk -v h="$2" '$0 == h { f = 1; next } f && /^```shell/ { p = 1; next } p && /^```/ { exit } p' "$1" \
+		| sed "s#/etc/portage#$SB/etc/portage#g"
+}
+# a series' line from the "Choosing a series" table
+line() {
+	awk -F'|' -v s="$1" '{ n = $2; gsub(/^ +| +$/, "", n) } n == s { l = $3; gsub(/^ +`|` +$/, "", l); print l; exit }' "$ZR"
+}
+# the README's mask line for 1.36 ("The 1.36 series also need `>=...` in")
+MASK36=$(sed -n 's/^The 1\.36 series also need `\([^`]*\)`.*/\1/p' "$ZR")
+[ -n "$MASK36" ] && ok "1.36 mask line: $MASK36" || bad "no 1.36 mask line in the README"
+# write a series' keyword line, and the 1.36 mask only for the 1.36 series
+series() {
+	l=$(line "$1")
+	[ -n "$l" ] || { bad "no line for series '$1'"; return 1; }
+	echo "$l" > "$K/zoneminder"
+	case $1 in
+	1.36*) echo "$MASK36" > "$SB/etc/portage/package.mask/zoneminder" ;;
+	*) rm -f "$SB/etc/portage/package.mask/zoneminder" ;;
+	esac
+}
+
+block "$ZR" '### Stable (`amd64`) hosts' > "$SB/deps.sh"
 sh "$SB/deps.sh"
-[ -s "$SB/etc/portage/package.accept_keywords/zoneminder-deps" ] && [ -s "$SB/etc/portage/package.use/zoneminder-php" ] \
-	&& ok "README dependency block applied ($(wc -l < "$SB/etc/portage/package.accept_keywords/zoneminder-deps") keywords, php USE)" \
-	|| bad "README dependency block not found"
-# newest master snapshots (scripts/snapshot.sh)
-newest() { ls "$R"/www-misc/"$1"/"$1"-*_pre*.ebuild 2>/dev/null | sort -V | tail -1 | sed 's#.*/##; s#\.ebuild$##'; }
-SMASTER=$(newest zoneminder); SZMAPI=$(newest zm-api)
-[ -n "$SMASTER" ] && [ -n "$SZMAPI" ] && ok "master snapshots: $SMASTER, $SZMAPI" || bad "no zoneminder or zm-api snapshot ebuild"
+[ -s "$K/zoneminder-deps" ] && [ -s "$SB/etc/portage/package.use/zoneminder-php" ] \
+	&& ok "README stable-host block applied ($(wc -l < "$K/zoneminder-deps") keywords, php USE)" \
+	|| bad "README stable-host block not found"
+# newest release and master snapshot ebuilds
+newest() {
+	for f in "$R"/www-misc/"$1"/"$1"-$2*.ebuild; do
+		case $f in *9999*|*'*'*) ;; *) f=${f##*/}; echo "${f%.ebuild}" ;; esac
+	done | sort -V | tail -1
+}
+REL=$(newest zoneminder 1.38.); REL36=$(newest zoneminder 1.36.)
+SMASTER=$(newest zoneminder 1.39.); SZMAPI=$(newest zm-api '*_pre')
+[ -n "$REL" ] && [ -n "$REL36" ] && [ -n "$SMASTER" ] && [ -n "$SZMAPI" ] \
+	&& ok "ebuilds: $REL, $REL36, $SMASTER, $SZMAPI" || bad "missing a release or snapshot ebuild"
 cmp -s "$R/www-misc/zoneminder/zoneminder-9999.ebuild" "$R/www-misc/zoneminder/zoneminder-1.38.9999.ebuild" \
 	&& ok "1.38.9999 is a copy of 9999" || bad "1.38.9999 differs from 9999"
-# a series block from www-misc/zoneminder/README.md, run against the sandbox
-series() {
-	awk -v h="## $1" '$0 == h { f = 1; next } f && /^```shell/ { p = 1; next } p && /^```/ { exit } p' \
-		"$R/www-misc/zoneminder/README.md" | sed "s#/etc/portage#$SB/etc/portage#g" > "$SB/series.sh"
-	[ -s "$SB/series.sh" ] || { bad "no block for series '$1'"; return 1; }
-	sh "$SB/series.sh"
-}
-# ~amd64 profile, as on the hosts these blocks are written for
+# ~amd64 profile, as on the hosts the series lines are written for
 picks() {
 	series "$1" || return
 	got=$(ACCEPT_KEYWORDS='~amd64' emerge -pq --nodeps www-misc/zoneminder 2>&1 | sed -n 's#.*www-misc/\(zoneminder-[^ :]*\).*#\1#p' | head -1)
 	[ "$got" = "$2" ] && ok "series '$1' selects $2" || bad "series '$1' selects '${got:-nothing}', not $2"
 }
-mkdir -p "$SB/etc/portage/package.mask"
-picks '1.36 release' zoneminder-1.36.38-r1
-picks '1.36, live (1.36.9999)' zoneminder-1.36.9999
-picks 'master, live (9999)' zoneminder-9999
-picks '1.39 snapshots (master)' "$SMASTER"
-picks '1.38, live (1.38.9999)' zoneminder-1.38.9999
-picks '1.38 release (default)' zoneminder-1.38.5-r4
+picks '1.36 release' "$REL36"
+picks '1.36 live' zoneminder-1.36.9999
+picks 'master live' zoneminder-9999
+picks 'master snapshots' "$SMASTER"
+picks '1.38 live' zoneminder-1.38.9999
+picks '1.38 release (default)' "$REL"
 # full tree, as on a host that never had zoneminder
 full() {
 	if emerge -pq --autounmask=n "$@" > "$SB/resolve.log" 2>&1; then
@@ -99,31 +121,39 @@ full() {
 		bad "dependency tree: $*"; grep -E '^!!!|masked by|USE changes|^- ' "$SB/resolve.log" | head -8
 	fi
 }
-# 1.36 needs two more keywords on a stable host
-series '1.36 on a stable host'
-echo '=www-misc/zoneminder-1.36*::oubliette **' > "$SB/etc/portage/package.accept_keywords/zoneminder"
-rm -f "$SB/etc/portage/package.mask/zoneminder"
-for v in zoneminder-1.36.38-r1 zoneminder-1.36.9999; do full "=www-misc/$v"; done
-rm -f "$SB/etc/portage/package.accept_keywords/zoneminder-1.36"
+# 1.36 on a stable host: the README's two extra keywords
+x36=$(sed -n 's/^For 1\.36, also keyword //p' "$ZR" | grep -o '`[^`]*`' | tr -d '`')
+[ -n "$x36" ] && printf '%s\n' $x36 > "$K/zoneminder-1.36" && ok "1.36 extra keywords: $(echo $x36)" || bad "no 1.36 keyword line in the README"
+series '1.36 release'; full "=www-misc/$REL36"
+series '1.36 live'; full "=www-misc/zoneminder-1.36.9999"
+rm -f "$K/zoneminder-1.36"
 series '1.38 release (default)'
 full www-misc/zoneminder
-emerge -pv --nodeps www-misc/zoneminder 2>&1 | grep -q 'zoneminder-1.38.5-r4::oubliette .*USE="[^"]*apiv2-cake[^"]*-apiv2-php' \
-	&& ok "default: 1.38.5-r4::oubliette, apiv2-cake, -apiv2-php" || bad "default resolution"
+emerge -pv --nodeps www-misc/zoneminder 2>&1 | grep -q "$REL::oubliette .*USE=\"[^\"]*apiv2-cake[^\"]*-apiv2-php" \
+	&& ok "default: $REL::oubliette, apiv2-cake, -apiv2-php" || bad "default resolution"
 USE="apiv2-cake apiv2-php" emerge -pv --nodeps www-misc/zoneminder 2>&1 | grep -q 'unmet requirements' \
 	&& ok "both v2 flags rejected" || bad "both v2 flags accepted"
-# the guide's first API v3 block: zm-api snapshots
-series 'API v3'
+# API v3: www-misc/zm-api/README.md's install lines (snapshot keyword, apiv3), not its emerge
+ablock=$(block "$AR" '## Install')
+echo "$ablock" | grep '^echo ' > "$SB/apiv3.sh"
+grep -q 'zm-api::oubliette' "$SB/apiv3.sh" && grep -q apiv3 "$SB/apiv3.sh" \
+	&& ok "zm-api README install lines: $(grep -c . "$SB/apiv3.sh")" || bad "zm-api README install block not found"
+sh "$SB/apiv3.sh"
+full "=www-misc/$REL"
+grep -q "www-misc/$SZMAPI" "$SB/resolve.log" && ok "$REL apiv3 pulls $SZMAPI" || bad "$REL apiv3 does not pull $SZMAPI"
+for s in '1.38 live' 'master snapshots'; do
+	series "$s"; sh "$SB/apiv3.sh"
+	case $s in 1.38*) full '=www-misc/zoneminder-1.38.9999' ;; *) full "=www-misc/$SMASTER" ;; esac
+done
+grep -q "www-misc/$SZMAPI" "$SB/resolve.log" && ok "$SMASTER apiv3 pulls $SZMAPI" || bad "$SMASTER apiv3 does not pull $SZMAPI"
+# master live with the README's live zm-api line (commented out there)
+series 'master live'
+echo "$ablock" | sed -n 's/^#\(echo .*zm-api-9999.*\)/\1/p' > "$SB/apiv3-live.sh"
+[ -s "$SB/apiv3-live.sh" ] && ok "zm-api README live line found" || bad "no live zm-api line in the README"
+sh "$SB/apiv3-live.sh"
 echo 'www-misc/zoneminder apiv3' > "$SB/etc/portage/package.use/zoneminder"
-full '=www-misc/zoneminder-1.38.5-r4'
-grep -q "www-misc/$SZMAPI" "$SB/resolve.log" && ok "1.38.5-r4 apiv3 pulls $SZMAPI" || bad "r4 apiv3 does not pull the zm-api snapshot"
-printf '%s\n' '=www-misc/zoneminder-1.38.9999::oubliette **' "=www-misc/$SMASTER::oubliette **" >> "$SB/etc/portage/package.accept_keywords/zoneminder"
-full '=www-misc/zoneminder-1.38.9999'
-full "=www-misc/$SMASTER"
-grep -q "www-misc/$SZMAPI" "$SB/resolve.log" && ok "$SMASTER apiv3 pulls $SZMAPI" || bad "master snapshot apiv3 does not pull the zm-api snapshot"
-printf '%s\n' '=www-misc/zoneminder-9999::oubliette **' '=www-misc/zm-api-9999::oubliette **' \
-	> "$SB/etc/portage/package.accept_keywords/zoneminder"
 full '=www-misc/zoneminder-9999'
-grep -q 'www-misc/zm-api-9999' "$SB/resolve.log" && ok "9999 apiv3 pulls www-misc/zm-api-9999" || bad "apiv3 does not pull zm-api"
+grep -q 'www-misc/zm-api-9999' "$SB/resolve.log" && ok "9999 apiv3 pulls www-misc/zm-api-9999" || bad "9999 apiv3 does not pull zm-api-9999"
 echo 'www-misc/zoneminder apiv3 apiv2-php -apiv2-cake' > "$SB/etc/portage/package.use/zoneminder"
 full '=www-misc/zoneminder-9999'
 rm -f "$SB/etc/portage/package.use/zoneminder"
@@ -182,8 +212,8 @@ phase() {
 	rm -rf "$SB/tmp/portage"
 }
 
-phase www-misc/zoneminder/zoneminder-1.38.5-r4.ebuild "apiv2-cake -apiv2-php" cake
-phase www-misc/zoneminder/zoneminder-1.38.5-r4.ebuild "apiv2-php -apiv2-cake" php
+phase www-misc/zoneminder/$REL.ebuild "apiv2-cake -apiv2-php" cake
+phase www-misc/zoneminder/$REL.ebuild "apiv2-php -apiv2-cake" php
 phase www-misc/zoneminder/zoneminder-9999.ebuild "apiv2-cake -apiv2-php" cake
 phase www-misc/zoneminder/zoneminder-9999.ebuild "apiv2-php -apiv2-cake" php
 # 1.36 has no apiv2-* flags: CakePHP only
@@ -196,7 +226,7 @@ done
 echo "== /api/v3 proxy block in the web server examples (USE=apiv3)"
 # the ebuild's own helper, run on copies of the synced files
 fd=$R/www-misc/zoneminder/files
-for pf in zoneminder-1.38.5-r4 zoneminder-1.38.9999 "$SMASTER" zoneminder-9999; do
+for pf in "$REL" zoneminder-1.38.9999 "$SMASTER" zoneminder-9999; do
 	t=$SB/apiv3-$pf; mkdir -p "$t"
 	cp "$fd/zoneminder.nginx.conf" "$fd/zoneminder_vhost.include" "$t/"
 	(die() { exit 1; }; eval "$(sed -n '/^zm_enable_api_v3()/,/^}/p' "$R/www-misc/zoneminder/$pf.ebuild")"
