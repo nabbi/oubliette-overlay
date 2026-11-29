@@ -6,7 +6,7 @@ plugins. Everything ::gentoo lacks is carried in this overlay.
 
 | Version | Source |
 |---------|--------|
-| `4.7.5` | PyPI sdist: the full source tree plus the pre-rendered documentation site |
+| `4.7.6` | PyPI sdist: the full source tree plus the pre-rendered documentation site |
 | `9999`  | `main` from GitHub; no pre-rendered docs site (in-app model help still works) |
 
 ## Layout
@@ -59,6 +59,7 @@ dev-python/django-filter
 dev-python/django-js-asset
 dev-python/django-redis
 dev-python/django-tables2
+dev-python/django-taggit
 dev-python/django-timezone-field
 dev-python/djangorestframework
 dev-python/svgwrite
@@ -115,10 +116,10 @@ dev-python/netboxlabs-* NetBox-Limited-Use-1.0
 Version constraints follow upstream's `base_requirements.txt`, the ranges
 NetBox declares support for. Packages that only this overlay carries are at
 the version NetBox tests with (`requirements.txt`). Two ::gentoo packages
-also have a copy here:
+also have an older copy here, for upper bounds NetBox sets:
 
 * `dev-python/django-prometheus-2.4.0`, because NetBox requires `<2.5`
-* `dev-python/django-taggit-7.0.0`, the first release that supports Django 6.x
+* `dev-python/rq-2.12.0`, because NetBox requires `<3.0`
 
 The `custom-objects` plugin is held at `0.7.2`, the range NetBox's own
 `custom-objects` extra pins.
