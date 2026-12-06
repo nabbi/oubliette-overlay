@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>nic@boet.cc</email>
+	</maintainer>
+
+	<longdescription>
+		Neolink speaks the proprietary Baichuan protocol of Reolink IP
+		cameras, port 9000 and the battery cameras' UDP variant, and
+		serves their streams over RTSP for NVR software such as
+		ZoneMinder, Frigate or Blue Iris. It also bridges camera
+		controls and events to MQTT, and has commands for PTZ, PIR,
+		the status LED, reboot, battery level and still images.
+	</longdescription>
+
+	<use>
+		<flag name="gstreamer">Build the RTSP server and the rtsp, mqtt-rtsp, talk and image commands on <pkg>media-libs/gst-rtsp-server</pkg></flag>
+		<flag name="pushnoti">Listen for the cameras' push notifications over Firebase Cloud Messaging. Google has shut down the API this uses and upstream dropped it from the default features after 0.6.3_rc2</flag>
+	</use>
+
+	<upstream>
+		<remote-id type="github">QuantumEntangledAndy/neolink</remote-id>
+	</upstream>
+</pkgmetadata>

@@ -1,0 +1,16 @@
+# Copyright 2026 Gentoo Authors
+# Distributed under the terms of the GNU General Public License v2
+
+# /etc/conf.d/neolink
+
+# Configuration file with the cameras and their passwords.
+#NEOLINK_CONFIG="/etc/neolink.toml"
+
+# Subcommand the service runs: rtsp, mqtt or mqtt-rtsp.
+#NEOLINK_MODE="rtsp"
+
+# Log file, neolink writes its log to stderr.
+#NEOLINK_LOG="/var/log/neolink/neolink.log"
+
+# Extra command line options.
+#NEOLINK_OPTS=""

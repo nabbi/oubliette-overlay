@@ -1,0 +1,20 @@
+[Unit]
+Description=Bridge between Reolink cameras and RTSP or MQTT clients
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/neolink rtsp --config /etc/neolink.toml
+User=neolink
+Group=neolink
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateDevices=true
+PrivateTmp=true
+ProtectSystem=true
+ProtectHome=true
+StateDirectory=neolink
+
+[Install]
+WantedBy=multi-user.target

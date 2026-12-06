@@ -1,0 +1,27 @@
+#!/sbin/openrc-run
+# Copyright 2026 Gentoo Authors
+# Distributed under the terms of the GNU General Public License v2
+
+description="Bridge between Reolink cameras and RTSP or MQTT clients"
+
+: "${NEOLINK_CONFIG:=/etc/neolink.toml}"
+: "${NEOLINK_MODE:=rtsp}"
+: "${NEOLINK_LOG:=/var/log/neolink/neolink.log}"
+
+command="/usr/bin/neolink"
+command_args="${NEOLINK_MODE} --config ${NEOLINK_CONFIG} ${NEOLINK_OPTS}"
+command_user="neolink:neolink"
+supervisor="supervise-daemon"
+output_log="${NEOLINK_LOG}"
+error_log="${NEOLINK_LOG}"
+respawn_delay=10
+required_files="${NEOLINK_CONFIG}"
+
+depend() {
+	need localmount
+	use logger net dns
+}
+
+start_pre() {
+	checkpath -d -m 0750 -o neolink:neolink "$(dirname "${NEOLINK_LOG}")"
+}
