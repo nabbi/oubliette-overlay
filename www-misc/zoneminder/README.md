@@ -12,6 +12,7 @@ snapshots, and 1.36.
 | `apiv3` | Adds [`www-misc/zm-api`](../zm-api/README.md), the Rust API v3, next to API v2 |
 | `apache2` (default) / `nginx` | Web server |
 | `mariadb` | MariaDB Connector/C and DBD::MariaDB (master only) |
+| `neolink` | `neolink://` Source Paths for Baichuan-only Reolink cameras, through [`media-video/neolink`](../../media-video/neolink) (master only; a patch from [oubliette-distfiles](https://github.com/nabbi/oubliette-distfiles) that is not upstream yet) |
 
 Set exactly one of `apiv2-cake` and `apiv2-php`. 1.36 has none of these flags.
 
@@ -81,6 +82,11 @@ newer series; going back means restoring that backup.
 - **Security patches:** `files/master-security` holds unmerged security fixes,
   applied by the master ebuilds only. Rebuild the set with
   `scripts/security-patches.sh`. It is empty as of 2026-11-08.
+- **neolink patch:** `USE=neolink` downloads `www-misc/zoneminder/neolink.patch`
+  from [oubliette-distfiles](https://github.com/nabbi/oubliette-distfiles) at
+  the commit in `ZM_NEOLINK_COMMIT`. When 9999 stops applying it, commit a new
+  patch there, set the commit and the date in `ZM_NEOLINK_PATCH` in 9999 and
+  the snapshots, regenerate the Manifest and copy 9999 over 1.38.9999.
 - **zm-php-api pin:** bump `ZM_PHP_API_PV` in 9999, the release ebuild and the
   snapshots. Then regenerate the Manifest, revision-bump, and copy 9999 over
   1.38.9999 (they are the same file).

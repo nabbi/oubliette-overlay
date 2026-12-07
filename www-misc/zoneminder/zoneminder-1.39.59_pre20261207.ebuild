@@ -181,6 +181,29 @@ RDEPEND="
 	${DEPEND}
 	apiv3? ( www-misc/zm-api )
 "
+# USE=neolink (master only): neolink:// Source Paths for Reolink cameras that
+# only speak Baichuan (TCP 9000; no RTSP, ONVIF or HTTP), such as the ones
+# sold in NVR kits. ZM_NEOLINK_PATCH is a ZoneMinder patch that is not
+# upstream yet: zmneolink.pl runs one media-video/neolink per such monitor on
+# loopback and zmc reads its RTSP stream. Without the flag the source is not
+# patched. The patch is too large for files/ and lives in
+# https://github.com/nabbi/oubliette-distfiles, pinned here by commit; it was
+# made against master b2f3c89f5 and applies to the 1.39.59_pre20261207
+# snapshot and to master ae44bf16b. When 9999 stops applying it, commit a new
+# one there, then set the commit and the date here.
+# The neolink version is the first here with the sub stream and second
+# client fixes.
+if [[ ${PV} == 9999 || ${MY_PV_MM} == 1.39 ]]; then
+	ZM_NEOLINK_COMMIT="185278dc4bd94dff1b438c738637680e9d463239"
+	ZM_NEOLINK_PATCH="${PN}-neolink-20261207.patch"
+	IUSE+=" neolink"
+	SRC_URI+="
+		neolink? (
+			https://raw.githubusercontent.com/nabbi/oubliette-distfiles/${ZM_NEOLINK_COMMIT}/www-misc/zoneminder/neolink.patch
+				-> ${ZM_NEOLINK_PATCH}
+		)"
+	RDEPEND+=" neolink? ( >=media-video/neolink-0.6.3_p20261204 )"
+fi
 BDEPEND="test? ( apiv2-php? ( dev-lang/php:*[cli] ) )"
 
 MY_ZM_WEBDIR=/usr/share/zoneminder/www
@@ -245,6 +268,16 @@ src_prepare() {
 	if [[ ${PV} == 9999 || ${MY_PV_MM} == 1.39 ]]; then
 		if compgen -G "${FILESDIR}/master-security/*.patch" >/dev/null; then
 			eapply "${FILESDIR}"/master-security
+		fi
+
+		# The patch leaves ZM_PATH_NEOLINK empty (feature off); the flag is
+		# the switch here, so point it at the neolink this package pulls in.
+		if use neolink; then
+			eapply "${DISTDIR}/${ZM_NEOLINK_PATCH}"
+			sed -i "s|^ZM_PATH_NEOLINK=\$|ZM_PATH_NEOLINK=${EPREFIX}/usr/bin/neolink|" \
+				conf.d/01-system-paths.conf.in || die
+			grep -q "^ZM_PATH_NEOLINK=${EPREFIX}/usr/bin/neolink\$" \
+				conf.d/01-system-paths.conf.in || die "ZM_PATH_NEOLINK not set"
 		fi
 	fi
 
@@ -452,6 +485,17 @@ pkg_postinst() {
 		elog "The web server example under /usr/share/doc/${PF} has the /zm/api/v3 proxy"
 		elog "block enabled; a copy already in /etc needs it added by hand."
 		elog "Then follow the zm-api install notes (emerge --config www-misc/zm-api, zm-api-db bridge)."
+	fi
+
+	if in_iuse neolink && use neolink; then
+		elog "USE=neolink: an FFmpeg monitor with Source Path"
+		elog "    neolink://host[:port][/main|/sub|/extern][?channel=N]"
+		elog "and the camera login in Username and Password is read through a neolink that"
+		elog "ZoneMinder starts for it on 127.0.0.1, port ZM_NEOLINK_PORT (8654) plus the"
+		elog "monitor Id. On a host that already runs ZoneMinder: merge the new"
+		elog "ZM_PATH_NEOLINK line of /etc/zm/conf.d/01-system-paths.conf (dispatch-conf),"
+		elog "run 'zmupdate.pl -f' so the database has ZM_NEOLINK_PORT, restart zoneminder."
+		elog "The neolink service of media-video/neolink is not needed for this."
 	fi
 
 	if use apiv2-php || use apiv3; then

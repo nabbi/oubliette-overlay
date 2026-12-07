@@ -20,6 +20,7 @@ Why the packages are here (`scripts/package-metrics -v` lists them):
 Related repositories:
 
 * [oubliette-patches](https://github.com/nabbi/oubliette-patches) — supplemental patches used by some ebuilds.
+* [oubliette-distfiles](https://github.com/nabbi/oubliette-distfiles) — patches an ebuild downloads only when a USE flag asks for them.
 * [oubliette-overlay-dev](https://github.com/nabbi/oubliette-overlay-dev) — experimental development sandbox.
 
 ## Install
