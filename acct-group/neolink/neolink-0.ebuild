@@ -7,4 +7,3 @@ inherit acct-group
 
 DESCRIPTION="Group for the Neolink Reolink camera bridge"
 ACCT_GROUP_ID=-1
-KEYWORDS="~amd64"

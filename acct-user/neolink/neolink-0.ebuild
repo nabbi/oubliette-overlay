@@ -10,6 +10,5 @@ ACCT_USER_ID=-1
 ACCT_USER_HOME=/var/lib/neolink
 ACCT_USER_HOME_PERMS=0750
 ACCT_USER_GROUPS=( neolink )
-KEYWORDS="~amd64"
 
 acct-user_add_deps
