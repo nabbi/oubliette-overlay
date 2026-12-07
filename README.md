@@ -14,7 +14,7 @@ Why the packages are here (`scripts/package-metrics -v` lists them):
 | newer than ::gentoo | 10 |
 | fixes on top of ::gentoo | 16 |
 | acct-group / acct-user | 18 |
-| **total** (163 ebuilds) | **126** |
+| **total** (164 ebuilds) | **126** |
 <!-- /package-metrics -->
 
 Related repositories:
