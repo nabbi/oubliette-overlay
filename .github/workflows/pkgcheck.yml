@@ -16,11 +16,17 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v6
 
+    # pkgcheck only checks DIST entries. This catches an ebuild, metadata.xml
+    # or files/ change committed without regenerating the Manifest (issue #21).
+    - name: Verify Manifest digests
+      run: bash .github/scripts/verify-manifest.sh
+
     # The action already passes --exit GentooCI; the --exit below replaces it
     # with GentooCI plus the checks repoman used to treat as fatal (file.size,
     # metadata.*, dependency.badindev, inherit.missing, ...). Keep it on one
     # line: the comma list must stay a single argument.
     - name: Run pkgcheck
+      if: always()
       uses: pkgcore/pkgcheck-action@v1
       with:
         args: >-
