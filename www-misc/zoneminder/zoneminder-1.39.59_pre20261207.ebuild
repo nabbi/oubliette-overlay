@@ -194,8 +194,8 @@ RDEPEND="
 # The neolink version is the first here with the sub stream and second
 # client fixes.
 if [[ ${PV} == 9999 || ${MY_PV_MM} == 1.39 ]]; then
-	ZM_NEOLINK_COMMIT="185278dc4bd94dff1b438c738637680e9d463239"
-	ZM_NEOLINK_PATCH="${PN}-neolink-20261207.patch"
+	ZM_NEOLINK_COMMIT="e7fffd0507326f4f17e81271752a20667093327e"
+	ZM_NEOLINK_PATCH="${PN}-neolink-20261207-r1.patch"
 	IUSE+=" neolink"
 	SRC_URI+="
 		neolink? (
@@ -270,14 +270,8 @@ src_prepare() {
 			eapply "${FILESDIR}"/master-security
 		fi
 
-		# The patch leaves ZM_PATH_NEOLINK empty (feature off); the flag is
-		# the switch here, so point it at the neolink this package pulls in.
 		if use neolink; then
 			eapply "${DISTDIR}/${ZM_NEOLINK_PATCH}"
-			sed -i "s|^ZM_PATH_NEOLINK=\$|ZM_PATH_NEOLINK=${EPREFIX}/usr/bin/neolink|" \
-				conf.d/01-system-paths.conf.in || die
-			grep -q "^ZM_PATH_NEOLINK=${EPREFIX}/usr/bin/neolink\$" \
-				conf.d/01-system-paths.conf.in || die "ZM_PATH_NEOLINK not set"
 		fi
 	fi
 
@@ -337,6 +331,11 @@ src_configure() {
 	)
 	if in_iuse vlc; then
 		mycmakeargs+=( -DZM_NO_LIBVLC="$(usex vlc OFF ON)" )
+	fi
+	# ZoneMinder uses neolink when it is an executable file at this path. Named
+	# here because the build host may not have media-video/neolink yet.
+	if in_iuse neolink && use neolink; then
+		mycmakeargs+=( -DZM_PATH_NEOLINK="${EPREFIX}/usr/bin/neolink" )
 	fi
 
 	cmake_src_configure
@@ -492,10 +491,11 @@ pkg_postinst() {
 		elog "    neolink://host[:port][/main|/sub|/extern][?channel=N]"
 		elog "and the camera login in Username and Password is read through a neolink that"
 		elog "ZoneMinder starts for it on 127.0.0.1, port ZM_NEOLINK_PORT (8654) plus the"
-		elog "monitor Id. On a host that already runs ZoneMinder: merge the new"
-		elog "ZM_PATH_NEOLINK line of /etc/zm/conf.d/01-system-paths.conf (dispatch-conf),"
-		elog "run 'zmupdate.pl -f' so the database has ZM_NEOLINK_PORT, restart zoneminder."
-		elog "The neolink service of media-video/neolink is not needed for this."
+		elog "monitor Id. Restart zoneminder; nothing else has to be set. ZoneMinder uses"
+		elog "${EPREFIX}/usr/bin/neolink when it is there (ZM_PATH_NEOLINK= in a file under"
+		elog "/etc/zm/conf.d turns it off). 'zmupdate.pl -f' adds ZM_NEOLINK_PORT to Options"
+		elog "if you want to change the port. The neolink service of media-video/neolink is"
+		elog "not needed for this."
 	fi
 
 	if use apiv2-php || use apiv3; then
