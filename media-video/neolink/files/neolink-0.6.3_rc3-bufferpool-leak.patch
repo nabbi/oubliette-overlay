@@ -1,4 +1,4 @@
-From 7fbb04b1210b7736c33ee096654329d10090e104 Mon Sep 17 00:00:00 2001
+From 77635b2e46d3eeff0b7bd216271072fc596e4afe Mon Sep 17 00:00:00 2001
 From: calebdame <calebdame@gmail.com>
 Date: Fri, 4 Dec 2026 14:17:55 -0700
 Subject: [PATCH 2/2] rtsp: stop leaking a GstBufferPool per distinct frame
@@ -16,8 +16,7 @@ Wrap the frame Vec in a gstreamer::Buffer directly instead
 (Buffer::from_mut_slice), which needs no pool and avoids the copy.
 
 Upstream-Status: pending, https://github.com/QuantumEntangledAndy/neolink/pull/437
-(unchanged). RSS of one 896x512 stream over 7 minutes: 194 to 279 MB without,
-186 to 184 MB with it.
+(unchanged). One GstBufferPool per distinct frame size was never freed.
 ---
  src/rtsp/factory.rs | 50 +++++++++++++--------------------------------
  1 file changed, 14 insertions(+), 36 deletions(-)

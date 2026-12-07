@@ -414,14 +414,17 @@ BDEPEND="
 
 QA_FLAGS_IGNORED="usr/bin/neolink"
 
-# Against master, whose RTSP code was rewritten after 0.6.3_rc2. Upstream
-# master has not moved since 2025-01-30; its fixes wait in pull requests.
-#  - suspend-none: PLAY answered 503 on a stream whose keyframes are far
-#    apart (a B1200's sub stream), as the server prerolled it a second time
-#  - bufferpool-leak: upstream PR #437, memory grew with every new frame size
+# Two open upstream pull requests, unchanged, against master (its RTSP code
+# was rewritten after 0.6.3_rc2). Upstream master has not moved since
+# 2025-01-30; its fixes wait in pull requests.
+#  - shared-pipeline (#400): one pipeline for all clients of a stream, kept
+#    after DESCRIBE. Without it PLAY answers 503 on a stream whose keyframes
+#    are far apart (a B1200's sub stream) and a second client freezes the
+#    first one's stream
+#  - bufferpool-leak (#437): memory grew with every new frame size
 if [[ ${PV} == 9999 ]] ; then
 	PATCHES=(
-		"${FILESDIR}"/${PN}-0.6.3_rc3-rtsp-suspend-none.patch
+		"${FILESDIR}"/${PN}-0.6.3_rc3-shared-pipeline.patch
 		"${FILESDIR}"/${PN}-0.6.3_rc3-bufferpool-leak.patch
 	)
 fi
