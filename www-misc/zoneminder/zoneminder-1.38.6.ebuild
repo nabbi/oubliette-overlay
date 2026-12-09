@@ -1,4 +1,4 @@
-# Copyright 2023 Gentoo Authors
+# Copyright 2023-2026 Gentoo Authors
 # Distributed under the terms of the GNU General Public License v2
 
 EAPI=8
@@ -29,8 +29,8 @@ else
 	# take an untagged upstream commit, MY_ZM_COMMIT; releases take the tag.
 	MY_ZM_COMMIT=""
 
-	# Portage normally handels the pinned submodule releases fine,
-	# however upstream had multiple regression in accidently touching,
+	# Portage normally handles the pinned submodule releases fine,
+	# however upstream had multiple regressions from accidentally touching them,
 	# so we re-pin here to avoid breaking our gentoo builds
 	MY_CRUD_V="14292374ccf1328f2d5db20897bd06f99ba4d938"
 	MY_CAKEPHP_V="ea90c0cd7f6e24333a90885e563b5d30b793db29"
@@ -157,7 +157,7 @@ dev-perl/Device-SerialPort
 dev-php/pecl-apcu:*
 sys-auth/polkit
 virtual/zlib
->=media-video/ffmpeg-5[x264,x265,jpeg2k]
+>=media-video/ffmpeg-5:=[x264,x265,jpeg2k]
 virtual/httpd-php:*
 media-libs/libjpeg-turbo:0
 virtual/perl-ExtUtils-MakeMaker
@@ -495,7 +495,7 @@ pkg_postinst() {
 	# 2023-06-20 apache2 config no longer installed by default
 	# avoid breaking an existing install, advise user to migrate
 	if use apache2; then
-		if [[ -f "/etc/apache2/vhosts.d/10_zoneminder.conf" ]]; then
+		if [[ -f "${EROOT}/etc/apache2/vhosts.d/10_zoneminder.conf" ]]; then
 			ewarn ""
 			ewarn "This ZoneMinder package no longer installs 10_zoneminder.conf under /etc/apache2/vhosts.d"
 			ewarn ""
@@ -513,8 +513,8 @@ pkg_postinst() {
 	local lf
 	local lfwarn=0
 	for lf in ${legacy}; do
-		if [[ -f "${lf}" ]]; then
-			ewarn "Found deprecated ZoneMinder config ${lf}"
+		if [[ -f "${EROOT}${lf}" ]]; then
+			ewarn "Found deprecated ZoneMinder config ${EROOT}${lf}"
 			lfwarn=1
 		fi
 	done

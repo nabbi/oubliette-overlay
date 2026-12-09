@@ -21,9 +21,11 @@ Set exactly one of `apiv2-cake` and `apiv2-php`. 1.36 has none of these flags.
 As root:
 
 ```shell
+emerge --noreplace app-eselect/eselect-repository dev-vcs/git
 eselect repository enable oubliette && emaint sync -r oubliette
 mkdir -p /etc/portage/package.{accept_keywords,use,mask}
 echo 'www-misc/zoneminder::oubliette ~amd64' > /etc/portage/package.accept_keywords/zoneminder
+echo 'media-video/ffmpeg x264 x265 jpeg2k' > /etc/portage/package.use/zoneminder-ffmpeg
 
 # optional
 #echo 'www-misc/zoneminder apiv2-php -apiv2-cake' >> /etc/portage/package.use/zoneminder
