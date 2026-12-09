@@ -59,6 +59,9 @@ Alias /zm "%ZM_WEBDIR%"
     # ZoneMinder does not use upload progress
     <IfModule php_module>
         php_admin_flag session.upload_progress.enabled off
+        # Gentoo's apache2.service sets MemoryDenyWriteExecute: no PCRE JIT, and
+        # without this every request logs a warning about it
+        php_admin_flag pcre.jit off
     </IfModule>
 </Directory>
 
