@@ -3,7 +3,7 @@
 
 EAPI=8
 
-inherit perl-functions readme.gentoo-r1 cmake flag-o-matic systemd optfeature
+inherit perl-functions readme.gentoo-r1 cmake flag-o-matic systemd tmpfiles optfeature
 
 DESCRIPTION="full-featured, open source, state-of-the-art video surveillance software system"
 HOMEPAGE="https://www.zoneminder.com/"
@@ -400,6 +400,9 @@ src_install() {
 	# Requires -> Wants for weak depend, don't mess with the TZ Environment
 	sed -i "${BUILD_DIR}"/misc/zoneminder.service -e 's/Requires=/Wants=/' -e '/Environment=TZ=:/d' || die
 	systemd_newunit "${BUILD_DIR}"/misc/zoneminder.service zoneminder.service
+	# /run/zm and /var/tmp/zm for the unit, which runs as the web user (the
+	# OpenRC script makes them itself)
+	newtmpfiles "${BUILD_DIR}"/misc/zoneminder-tmpfiles.conf zoneminder.conf
 
 	# apache2 conf file
 	if use apache2; then
@@ -469,6 +472,7 @@ zm_api_docs_index() {
 }
 
 pkg_postinst() {
+	tmpfiles_process zoneminder.conf
 	readme.gentoo_print_elog
 
 	if use apiv2-php; then
