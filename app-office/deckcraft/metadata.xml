@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>nic@boet.cc</email>
+	</maintainer>
+
+	<longdescription>
+		DeckCraft is an open-source, clean-room presentation app for slide shows, written in pure Rust. It comes with a command line, deckcraft-cli. One of
+		storytold's Craft apps.
+	</longdescription>
+
+	<upstream>
+		<remote-id type="github">storytold/deckcraft</remote-id>
+		<bugs-to>https://github.com/storytold/deckcraft/issues</bugs-to>
+	</upstream>
+</pkgmetadata>

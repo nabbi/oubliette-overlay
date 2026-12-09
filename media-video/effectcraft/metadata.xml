@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>nic@boet.cc</email>
+	</maintainer>
+
+	<longdescription>
+		EffectCraft is an open-source motion graphics and compositing tool written from scratch in pure Rust. It comes with a command line, effectcraft-cli. One of
+		storytold's Craft apps.
+	</longdescription>
+
+	<upstream>
+		<remote-id type="github">storytold/effectcraft</remote-id>
+		<bugs-to>https://github.com/storytold/effectcraft/issues</bugs-to>
+	</upstream>
+</pkgmetadata>

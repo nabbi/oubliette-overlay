@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>nic@boet.cc</email>
+	</maintainer>
+
+	<longdescription>
+		VectorCraft is a vector illustration editor that opens SVG, PDF, EPS,
+		Affinity, CorelDRAW, DXF and DWG files, with a command line,
+		vectorcraft-cli, and a thumbnailer for its documents. One of
+		storytold's Craft apps, written from scratch in Rust with egui.
+	</longdescription>
+
+	<upstream>
+		<remote-id type="github">storytold/vectorcraft</remote-id>
+		<bugs-to>https://github.com/storytold/vectorcraft/issues</bugs-to>
+	</upstream>
+</pkgmetadata>

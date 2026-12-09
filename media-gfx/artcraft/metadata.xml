@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>nic@boet.cc</email>
+	</maintainer>
+
+	<longdescription>
+		ArtCraft Studio is a desktop workspace for generating AI images and
+		video, with a canvas and a 3D scene composer for setting up a shot
+		before it is generated. It is a Tauri app (Rust and WebKitGTK).
+		Generation runs on ArtCraft's servers and the providers it connects
+		to (fal, Grok, Midjourney, Sora, WorldLabs); an account is required.
+	</longdescription>
+
+	<upstream>
+		<remote-id type="github">storytold/artcraft</remote-id>
+		<bugs-to>https://github.com/storytold/artcraft/issues</bugs-to>
+	</upstream>
+</pkgmetadata>

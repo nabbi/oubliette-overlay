@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>nic@boet.cc</email>
+	</maintainer>
+
+	<longdescription>
+		PdfCraft is a PDF reader and editor, with OCR of scanned pages and a
+		command line, pdfcraft-cli. One of storytold's Craft apps, written
+		from scratch in Rust with egui.
+	</longdescription>
+
+	<upstream>
+		<remote-id type="github">storytold/pdfcraft</remote-id>
+		<bugs-to>https://github.com/storytold/pdfcraft/issues</bugs-to>
+	</upstream>
+</pkgmetadata>

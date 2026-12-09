@@ -1,0 +1,15 @@
+# Copyright 2026 Gentoo Authors
+# Distributed under the terms of the GNU General Public License v2
+
+EAPI=8
+
+CRATES=""
+# workspace rust-version
+RUST_MIN_VER="1.100.0"
+
+inherit craft-app
+
+DESCRIPTION="VectorCraft: vector illustration editor written in pure Rust"
+
+# crate licenses beyond the eclass's, 2026-12-08
+LICENSE+=" BSD-2 Boost-1.0 CC0-1.0 CDLA-Permissive-2.0 IJG"

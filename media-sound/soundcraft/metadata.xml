@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>nic@boet.cc</email>
+	</maintainer>
+
+	<longdescription>
+		SoundCraft is an open-source, clean-room digital audio workstation (DAW) written in pure Rust. It comes with a command line, soundcraft-cli. One of
+		storytold's Craft apps.
+	</longdescription>
+
+	<upstream>
+		<remote-id type="github">storytold/soundcraft</remote-id>
+		<bugs-to>https://github.com/storytold/soundcraft/issues</bugs-to>
+	</upstream>
+</pkgmetadata>

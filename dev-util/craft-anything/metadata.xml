@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>nic@boet.cc</email>
+	</maintainer>
+
+	<longdescription>
+		Craft Anything is a tool for understanding how a piece of software works and crafting your own, from storytold's Craft apps. It comes with a command line, craft-anything-cli. One of
+		storytold's Craft apps.
+	</longdescription>
+
+	<upstream>
+		<remote-id type="github">storytold/craft-anything</remote-id>
+		<bugs-to>https://github.com/storytold/craft-anything/issues</bugs-to>
+	</upstream>
+</pkgmetadata>

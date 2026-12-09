@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>nic@boet.cc</email>
+	</maintainer>
+
+	<longdescription>
+		LoopCraft is an open-source music production studio and beat maker written from scratch in pure Rust. It comes with a command line, loopcraft-cli. One of
+		storytold's Craft apps.
+	</longdescription>
+
+	<upstream>
+		<remote-id type="github">storytold/loopcraft</remote-id>
+		<bugs-to>https://github.com/storytold/loopcraft/issues</bugs-to>
+	</upstream>
+</pkgmetadata>

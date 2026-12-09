@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>nic@boet.cc</email>
+	</maintainer>
+
+	<longdescription>
+		PhotoCraft is a layered photo and raster image editor that opens
+		PSD, XCF, KRA, ORA, Affinity, HEIF and camera raw files, with a
+		command line, photocraft-cli. One of storytold's Craft apps, written
+		from scratch in Rust with egui.
+	</longdescription>
+
+	<upstream>
+		<remote-id type="github">storytold/photocraft</remote-id>
+		<bugs-to>https://github.com/storytold/photocraft/issues</bugs-to>
+	</upstream>
+</pkgmetadata>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>nic@boet.cc</email>
+	</maintainer>
+
+	<longdescription>
+		FilmCraft is an open-source nonlinear video editor written from scratch in pure Rust. It comes with a command line, filmcraft-cli. One of
+		storytold's Craft apps.
+	</longdescription>
+
+	<upstream>
+		<remote-id type="github">storytold/filmcraft</remote-id>
+		<bugs-to>https://github.com/storytold/filmcraft/issues</bugs-to>
+	</upstream>
+</pkgmetadata>
