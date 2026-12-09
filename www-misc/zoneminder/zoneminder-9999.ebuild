@@ -182,29 +182,10 @@ RDEPEND="
 	${DEPEND}
 	apiv3? ( www-misc/zm-api )
 "
-# USE=neolink (master only): neolink:// Source Paths for Reolink cameras that
-# only speak Baichuan (TCP 9000; no RTSP, ONVIF or HTTP), such as the ones
-# sold in NVR kits. ZM_NEOLINK_PATCH is a ZoneMinder patch that is not
-# upstream yet: zmneolink.pl runs one media-video/neolink per such monitor on
-# loopback and zmc reads its RTSP stream. Without the flag the source is not
-# patched. The patch is too large for files/ and lives in
-# https://github.com/nabbi/oubliette-distfiles, pinned here by commit; it was
-# made against master b2f3c89f5 and applies to the 1.39.59_pre20261207
-# snapshot and to master ae44bf16b. When 9999 stops applying it, commit a new
-# one there, then set the commit and the date here.
-# The neolink version is the first here with the sub stream and second
-# client fixes.
-if [[ ${PV} == 9999 || ${MY_PV_MM} == 1.39 ]]; then
-	ZM_NEOLINK_COMMIT="e7fffd0507326f4f17e81271752a20667093327e"
-	ZM_NEOLINK_PATCH="${PN}-neolink-20261207-r1.patch"
-	IUSE+=" neolink"
-	SRC_URI+="
-		neolink? (
-			https://raw.githubusercontent.com/nabbi/oubliette-distfiles/${ZM_NEOLINK_COMMIT}/www-misc/zoneminder/neolink.patch
-				-> ${ZM_NEOLINK_PATCH}
-		)"
-	RDEPEND+=" neolink? ( >=media-video/neolink-0.6.3_p20261204 )"
-fi
+# neolink:// Source Paths (Reolink cameras that only speak Baichuan) are in
+# ZoneMinder master since 11bab2166 (PR #9046): it runs media-video/neolink
+# when that is installed (optfeature in pkg_postinst). The USE=neolink patch of
+# the 1.39.59_pre20261207 snapshot is no longer needed.
 BDEPEND="test? ( apiv2-php? ( dev-lang/php:*[cli] ) )"
 
 MY_ZM_WEBDIR=/usr/share/zoneminder/www
@@ -270,10 +251,6 @@ src_prepare() {
 		if compgen -G "${FILESDIR}/master-security/*.patch" >/dev/null; then
 			eapply "${FILESDIR}"/master-security
 		fi
-
-		if use neolink; then
-			eapply "${DISTDIR}/${ZM_NEOLINK_PATCH}"
-		fi
 	fi
 
 	if use apiv2-php; then
@@ -333,9 +310,9 @@ src_configure() {
 	if in_iuse vlc; then
 		mycmakeargs+=( -DZM_NO_LIBVLC="$(usex vlc OFF ON)" )
 	fi
-	# ZoneMinder uses neolink when it is an executable file at this path. Named
-	# here because the build host may not have media-video/neolink yet.
-	if in_iuse neolink && use neolink; then
+	# Master: ZoneMinder uses neolink when it is an executable file at this
+	# path. Named here so the build host's PATH does not decide it.
+	if [[ ${PV} == 9999 || ${MY_PV_MM} == 1.39 ]]; then
 		mycmakeargs+=( -DZM_PATH_NEOLINK="${EPREFIX}/usr/bin/neolink" )
 	fi
 
@@ -491,16 +468,14 @@ pkg_postinst() {
 		elog "Then follow the zm-api install notes (emerge --config www-misc/zm-api, zm-api-db bridge)."
 	fi
 
-	if in_iuse neolink && use neolink; then
-		elog "USE=neolink: an FFmpeg monitor with Source Path"
-		elog "    neolink://host[:port][/main|/sub|/extern][?channel=N]"
-		elog "and the camera login in Username and Password is read through a neolink that"
-		elog "ZoneMinder starts for it on 127.0.0.1, port ZM_NEOLINK_PORT (8654) plus the"
-		elog "monitor Id. Restart zoneminder; nothing else has to be set. ZoneMinder uses"
-		elog "${EPREFIX}/usr/bin/neolink when it is there (ZM_PATH_NEOLINK= in a file under"
-		elog "/etc/zm/conf.d turns it off). 'zmupdate.pl -f' adds ZM_NEOLINK_PORT to Options"
-		elog "if you want to change the port. The neolink service of media-video/neolink is"
-		elog "not needed for this."
+	# USE=neolink pulled media-video/neolink in until 1.39.59_pre20261207;
+	# master has the support built in and only needs the binary.
+	if [[ ${PV} == 9999 || ${MY_PV_MM} == 1.39 ]] && [[ -n ${REPLACING_VERSIONS} ]] \
+		&& has_version media-video/neolink; then
+		elog "neolink:// Source Paths are part of ZoneMinder now; USE=neolink is gone and"
+		elog "nothing depends on media-video/neolink. To keep it through --depclean:"
+		elog "    emerge --noreplace media-video/neolink"
+		elog ""
 	fi
 
 	if use apiv2-php || use apiv3; then
@@ -517,6 +492,10 @@ pkg_postinst() {
 		optfeature "Install if you don't already have one" virtual/mysql
 		elog ""
 		elog "There are optional features/enhancements that can be added"
+		if [[ ${PV} == 9999 || ${MY_PV_MM} == 1.39 ]]; then
+			optfeature_header "Reolink cameras that only speak Baichuan (TCP 9000)"
+			optfeature "neolink:// Source Paths" media-video/neolink
+		fi
 		optfeature_header "Onvif Access"
 		optfeature "Event monitoring" dev-perl/SOAP-Lite
 		optfeature_header "Email"

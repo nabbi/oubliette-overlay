@@ -1,9 +1,9 @@
-# Copyright 2023 Gentoo Authors
+# Copyright 2023-2026 Gentoo Authors
 # Distributed under the terms of the GNU General Public License v2
 
 EAPI=8
 
-inherit perl-functions readme.gentoo-r1 cmake flag-o-matic systemd optfeature
+inherit perl-functions readme.gentoo-r1 cmake flag-o-matic systemd tmpfiles optfeature
 
 DESCRIPTION="full-featured, open source, state-of-the-art video surveillance software system"
 HOMEPAGE="https://www.zoneminder.com/"
@@ -27,10 +27,10 @@ if [[ ${PV} == 9999 || ${MY_PV_P} == 9999 ]]; then
 else
 	# Snapshot ebuilds (<version.txt>_pre<commit date>, scripts/snapshot.sh)
 	# take an untagged upstream commit, MY_ZM_COMMIT; releases take the tag.
-	MY_ZM_COMMIT="be2585c89b6ed8dfb06039cf05ec14c0d88a7f5a"
+	MY_ZM_COMMIT="ea1144c5390a0ff093907714090251342619151d"
 
-	# Portage normally handels the pinned submodule releases fine,
-	# however upstream had multiple regression in accidently touching,
+	# Portage normally handles the pinned submodule releases fine,
+	# however upstream had multiple regressions from accidentally touching them,
 	# so we re-pin here to avoid breaking our gentoo builds
 	MY_CRUD_V="14292374ccf1328f2d5db20897bd06f99ba4d938"
 	MY_CAKEPHP_V="ea90c0cd7f6e24333a90885e563b5d30b793db29"
@@ -181,6 +181,10 @@ RDEPEND="
 	${DEPEND}
 	apiv3? ( www-misc/zm-api )
 "
+# neolink:// Source Paths (Reolink cameras that only speak Baichuan) are in
+# ZoneMinder master since 11bab2166 (PR #9046): it runs media-video/neolink
+# when that is installed (optfeature in pkg_postinst). The USE=neolink patch of
+# the 1.39.59_pre20261207 snapshot is no longer needed.
 BDEPEND="test? ( apiv2-php? ( dev-lang/php:*[cli] ) )"
 
 MY_ZM_WEBDIR=/usr/share/zoneminder/www
@@ -305,6 +309,11 @@ src_configure() {
 	if in_iuse vlc; then
 		mycmakeargs+=( -DZM_NO_LIBVLC="$(usex vlc OFF ON)" )
 	fi
+	# Master: ZoneMinder uses neolink when it is an executable file at this
+	# path. Named here so the build host's PATH does not decide it.
+	if [[ ${PV} == 9999 || ${MY_PV_MM} == 1.39 ]]; then
+		mycmakeargs+=( -DZM_PATH_NEOLINK="${EPREFIX}/usr/bin/neolink" )
+	fi
 
 	cmake_src_configure
 
@@ -367,6 +376,9 @@ src_install() {
 	# Requires -> Wants for weak depend, don't mess with the TZ Environment
 	sed -i "${BUILD_DIR}"/misc/zoneminder.service -e 's/Requires=/Wants=/' -e '/Environment=TZ=:/d' || die
 	systemd_newunit "${BUILD_DIR}"/misc/zoneminder.service zoneminder.service
+	# /run/zm and /var/tmp/zm for the unit, which runs as the web user (the
+	# OpenRC script makes them itself)
+	newtmpfiles "${BUILD_DIR}"/misc/zoneminder-tmpfiles.conf zoneminder.conf
 
 	# apache2 conf file
 	if use apache2; then
@@ -436,6 +448,7 @@ zm_api_docs_index() {
 }
 
 pkg_postinst() {
+	tmpfiles_process zoneminder.conf
 	readme.gentoo_print_elog
 
 	if use apiv2-php; then
@@ -454,6 +467,16 @@ pkg_postinst() {
 		elog "Then follow the zm-api install notes (emerge --config www-misc/zm-api, zm-api-db bridge)."
 	fi
 
+	# USE=neolink pulled media-video/neolink in until 1.39.59_pre20261207;
+	# master has the support built in and only needs the binary.
+	if [[ ${PV} == 9999 || ${MY_PV_MM} == 1.39 ]] && [[ -n ${REPLACING_VERSIONS} ]] \
+		&& has_version media-video/neolink; then
+		elog "neolink:// Source Paths are part of ZoneMinder now; USE=neolink is gone and"
+		elog "nothing depends on media-video/neolink. To keep it through --depclean:"
+		elog "    emerge --noreplace media-video/neolink"
+		elog ""
+	fi
+
 	if use apiv2-php || use apiv3; then
 		elog "API documentation: https://<this host>/zm/api-docs/ (the /zm/api-docs block of the"
 		elog "web server example)."
@@ -468,6 +491,10 @@ pkg_postinst() {
 		optfeature "Install if you don't already have one" virtual/mysql
 		elog ""
 		elog "There are optional features/enhancements that can be added"
+		if [[ ${PV} == 9999 || ${MY_PV_MM} == 1.39 ]]; then
+			optfeature_header "Reolink cameras that only speak Baichuan (TCP 9000)"
+			optfeature "neolink:// Source Paths" media-video/neolink
+		fi
 		optfeature_header "Onvif Access"
 		optfeature "Event monitoring" dev-perl/SOAP-Lite
 		optfeature_header "Email"
@@ -498,7 +525,7 @@ pkg_postinst() {
 	# 2023-06-20 apache2 config no longer installed by default
 	# avoid breaking an existing install, advise user to migrate
 	if use apache2; then
-		if [[ -f "/etc/apache2/vhosts.d/10_zoneminder.conf" ]]; then
+		if [[ -f "${EROOT}/etc/apache2/vhosts.d/10_zoneminder.conf" ]]; then
 			ewarn ""
 			ewarn "This ZoneMinder package no longer installs 10_zoneminder.conf under /etc/apache2/vhosts.d"
 			ewarn ""
@@ -516,8 +543,8 @@ pkg_postinst() {
 	local lf
 	local lfwarn=0
 	for lf in ${legacy}; do
-		if [[ -f "${lf}" ]]; then
-			ewarn "Found deprecated ZoneMinder config ${lf}"
+		if [[ -f "${EROOT}${lf}" ]]; then
+			ewarn "Found deprecated ZoneMinder config ${EROOT}${lf}"
 			lfwarn=1
 		fi
 	done
