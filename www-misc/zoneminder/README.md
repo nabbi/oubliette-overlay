@@ -12,7 +12,7 @@ snapshots, and 1.36.
 | `apiv3` | Adds [`www-misc/zm-api`](../zm-api/README.md), the Rust API v3, next to API v2 |
 | `apache2` (default) / `nginx` | Web server |
 | `mariadb` | MariaDB Connector/C and DBD::MariaDB (master only) |
-| `neolink` | `1.39.59_pre20261207` only: patches in `neolink://` Source Paths for Baichuan-only Reolink cameras, through [`media-video/neolink`](../../media-video/neolink). Master has them since upstream 11bab2166, so 9999 and later snapshots have no flag: install `media-video/neolink` to use them |
+| `neolink` | `neolink://` Source Paths for Baichuan-only Reolink cameras: pulls in [`media-video/neolink`](../../media-video/neolink), which master runs per monitor since upstream 11bab2166 (`1.39.59_pre20261207` patches the support in). Master only |
 
 Set exactly one of `apiv2-cake` and `apiv2-php`. 1.36 has none of these flags.
 
@@ -71,7 +71,7 @@ The 1.36 series also need `>=www-misc/zoneminder-1.37` in
 
 Live ebuilds build the branch head on every rebuild. A snapshot pins one master
 commit (`1.39.60_pre20261209`). To hold a host at a snapshot, name it in full:
-`=www-misc/zoneminder-1.39.60_pre20261209::oubliette **`.
+`~www-misc/zoneminder-1.39.60_pre20261209::oubliette **`.
 
 Database migrations only go forward. Back up the database before moving to a
 newer series; going back means restoring that backup.
