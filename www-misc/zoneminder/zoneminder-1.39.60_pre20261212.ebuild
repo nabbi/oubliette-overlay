@@ -1,9 +1,9 @@
-# Copyright 2023 Gentoo Authors
+# Copyright 2023-2026 Gentoo Authors
 # Distributed under the terms of the GNU General Public License v2
 
 EAPI=8
 
-inherit perl-functions readme.gentoo-r1 cmake flag-o-matic systemd optfeature
+inherit perl-functions readme.gentoo-r1 cmake flag-o-matic systemd tmpfiles optfeature
 
 DESCRIPTION="full-featured, open source, state-of-the-art video surveillance software system"
 HOMEPAGE="https://www.zoneminder.com/"
@@ -27,10 +27,10 @@ if [[ ${PV} == 9999 || ${MY_PV_P} == 9999 ]]; then
 else
 	# Snapshot ebuilds (<version.txt>_pre<commit date>, scripts/snapshot.sh)
 	# take an untagged upstream commit, MY_ZM_COMMIT; releases take the tag.
-	MY_ZM_COMMIT="561b3810ce43f3bf9134b9d51f0bfe88433305ba"
+	MY_ZM_COMMIT="abed97c6ba2f7af14aec6cd539dedbb950066dbf"
 
-	# Portage normally handels the pinned submodule releases fine,
-	# however upstream had multiple regression in accidently touching,
+	# Portage normally handles the pinned submodule releases fine,
+	# however upstream had multiple regressions from accidentally touching them,
 	# so we re-pin here to avoid breaking our gentoo builds
 	MY_CRUD_V="14292374ccf1328f2d5db20897bd06f99ba4d938"
 	MY_CAKEPHP_V="ea90c0cd7f6e24333a90885e563b5d30b793db29"
@@ -181,6 +181,15 @@ RDEPEND="
 	${DEPEND}
 	apiv3? ( www-misc/zm-api )
 "
+# USE=neolink (master only): neolink:// Source Paths for Reolink cameras that
+# only speak Baichuan (TCP 9000; no RTSP, ONVIF or HTTP). Master has them
+# since 11bab2166 (PR #9046), so the flag only pulls in media-video/neolink,
+# which ZoneMinder runs one of per such monitor on loopback. The
+# 1.39.59_pre20261207 snapshot still patches the support in.
+if [[ ${PV} == 9999 || ${MY_PV_MM} == 1.39 ]]; then
+	IUSE+=" neolink"
+	RDEPEND+=" neolink? ( >=media-video/neolink-0.6.3_p20261204 )"
+fi
 BDEPEND="test? ( apiv2-php? ( dev-lang/php:*[cli] ) )"
 
 MY_ZM_WEBDIR=/usr/share/zoneminder/www
@@ -305,6 +314,12 @@ src_configure() {
 	if in_iuse vlc; then
 		mycmakeargs+=( -DZM_NO_LIBVLC="$(usex vlc OFF ON)" )
 	fi
+	# Master: ZoneMinder uses neolink when it is an executable file at this
+	# path. Named here so the build host's PATH does not decide it; set
+	# without USE=neolink too, for a neolink installed some other way.
+	if [[ ${PV} == 9999 || ${MY_PV_MM} == 1.39 ]]; then
+		mycmakeargs+=( -DZM_PATH_NEOLINK="${EPREFIX}/usr/bin/neolink" )
+	fi
 
 	cmake_src_configure
 
@@ -367,6 +382,9 @@ src_install() {
 	# Requires -> Wants for weak depend, don't mess with the TZ Environment
 	sed -i "${BUILD_DIR}"/misc/zoneminder.service -e 's/Requires=/Wants=/' -e '/Environment=TZ=:/d' || die
 	systemd_newunit "${BUILD_DIR}"/misc/zoneminder.service zoneminder.service
+	# /run/zm and /var/tmp/zm for the unit, which runs as the web user (the
+	# OpenRC script makes them itself)
+	newtmpfiles "${BUILD_DIR}"/misc/zoneminder-tmpfiles.conf zoneminder.conf
 
 	# apache2 conf file
 	if use apache2; then
@@ -436,6 +454,7 @@ zm_api_docs_index() {
 }
 
 pkg_postinst() {
+	tmpfiles_process zoneminder.conf
 	readme.gentoo_print_elog
 
 	if use apiv2-php; then
@@ -452,6 +471,18 @@ pkg_postinst() {
 		elog "The web server example under /usr/share/doc/${PF} has the /zm/api/v3 proxy"
 		elog "block enabled; a copy already in /etc needs it added by hand."
 		elog "Then follow the zm-api install notes (emerge --config www-misc/zm-api, zm-api-db bridge)."
+	fi
+
+	if in_iuse neolink && use neolink; then
+		elog "USE=neolink: an FFmpeg monitor with Source Path"
+		elog "    neolink://host[:port][/main|/sub|/extern][?channel=N]"
+		elog "and the camera login in Username and Password is read through a neolink that"
+		elog "ZoneMinder starts for it on 127.0.0.1, port ZM_NEOLINK_PORT (8654) plus the"
+		elog "monitor Id. Restart zoneminder; nothing else has to be set. ZoneMinder uses"
+		elog "${EPREFIX}/usr/bin/neolink when it is there (ZM_PATH_NEOLINK= in a file under"
+		elog "/etc/zm/conf.d turns it off). 'zmupdate.pl -f' adds ZM_NEOLINK_PORT to Options"
+		elog "if you want to change the port. The neolink service of media-video/neolink is"
+		elog "not needed for this."
 	fi
 
 	if use apiv2-php || use apiv3; then
@@ -498,7 +529,7 @@ pkg_postinst() {
 	# 2023-06-20 apache2 config no longer installed by default
 	# avoid breaking an existing install, advise user to migrate
 	if use apache2; then
-		if [[ -f "/etc/apache2/vhosts.d/10_zoneminder.conf" ]]; then
+		if [[ -f "${EROOT}/etc/apache2/vhosts.d/10_zoneminder.conf" ]]; then
 			ewarn ""
 			ewarn "This ZoneMinder package no longer installs 10_zoneminder.conf under /etc/apache2/vhosts.d"
 			ewarn ""
@@ -516,8 +547,8 @@ pkg_postinst() {
 	local lf
 	local lfwarn=0
 	for lf in ${legacy}; do
-		if [[ -f "${lf}" ]]; then
-			ewarn "Found deprecated ZoneMinder config ${lf}"
+		if [[ -f "${EROOT}${lf}" ]]; then
+			ewarn "Found deprecated ZoneMinder config ${EROOT}${lf}"
 			lfwarn=1
 		fi
 	done

@@ -57,30 +57,30 @@ For 1.36, also keyword `dev-perl/Data-Entropy` and `dev-perl/Data-Float`.
 ## Choosing a series
 
 Write the line for your series to `/etc/portage/package.accept_keywords/zoneminder`.
-Some series also need lines in `/etc/portage/package.mask/zoneminder`; remove
-that file for the others. The 1.36 series need `>=www-misc/zoneminder-1.37`.
-
-| Series | Line |
-| --- | --- |
-| 1.38 release (default) | `www-misc/zoneminder::oubliette ~amd64` |
-| 1.38 live | `=www-misc/zoneminder-1.38.9999::oubliette **` |
-| master snapshots | `www-misc/zoneminder::oubliette **`, and mask the live ebuilds (below) |
-| master live | `=www-misc/zoneminder-9999::oubliette **` |
-| 1.36 release | `=www-misc/zoneminder-1.36*::oubliette ~amd64` |
-| 1.36 live | `=www-misc/zoneminder-1.36.9999::oubliette **` |
-
-Live ebuilds build the branch head on every rebuild. A snapshot pins one master
-commit (`1.39.60_pre20261209`). To hold a host at a snapshot, name it in full:
-`~www-misc/zoneminder-1.39.60_pre20261209::oubliette **`.
-
-For master snapshots, mask the live ebuilds so the newest snapshot wins, whatever
-the master series:
+The 1.36 series also need `>=www-misc/zoneminder-1.37` in
+`/etc/portage/package.mask/zoneminder`. Master snapshots also need these lines
+there, so that the newest snapshot wins over the live ebuilds in any master series:
 
 ```text
 ~www-misc/zoneminder-9999::oubliette
 ~www-misc/zoneminder-1.38.9999::oubliette
 ~www-misc/zoneminder-1.36.9999::oubliette
 ```
+
+Remove that file for any other series.
+
+| Series | Line |
+| --- | --- |
+| 1.38 release (default) | `www-misc/zoneminder::oubliette ~amd64` |
+| 1.38 live | `=www-misc/zoneminder-1.38.9999::oubliette **` |
+| master snapshots | `www-misc/zoneminder::oubliette **` |
+| master live | `=www-misc/zoneminder-9999::oubliette **` |
+| 1.36 release | `=www-misc/zoneminder-1.36*::oubliette ~amd64` |
+| 1.36 live | `=www-misc/zoneminder-1.36.9999::oubliette **` |
+
+Live ebuilds build the branch head on every rebuild. A snapshot pins one master
+commit (`1.39.60_pre20261212`). To hold a host at a snapshot, name it in full:
+`~www-misc/zoneminder-1.39.60_pre20261212::oubliette **`.
 
 Database migrations only go forward. Back up the database before moving to a
 newer series; going back means restoring that backup.
