@@ -73,13 +73,18 @@ line() {
 # the README's mask line for 1.36 ("The 1.36 series also need `>=...` in")
 MASK36=$(sed -n 's/^The 1\.36 series also need `\([^`]*\)`.*/\1/p' "$ZR")
 [ -n "$MASK36" ] && ok "1.36 mask line: $MASK36" || bad "no 1.36 mask line in the README"
-# write a series' keyword line, and the 1.36 mask only for the 1.36 series
+# the README's live-ebuild mask lines for master snapshots (the ```text block after "Master snapshots also need")
+MASKSNAP=$(awk '/^`\/etc\/portage\/package.mask\/zoneminder`\. Master snapshots also need/ { f = 1; next }
+	f && /^```/ { if (p) exit; p = 1; next } p' "$ZR")
+[ -n "$MASKSNAP" ] && ok "master snapshot mask lines: $(echo "$MASKSNAP" | wc -l)" || bad "no master snapshot mask block in the README"
+# write a series' keyword line, and the mask lines only for 1.36 and master snapshots
 series() {
 	l=$(line "$1")
 	[ -n "$l" ] || { bad "no line for series '$1'"; return 1; }
 	echo "$l" > "$K/zoneminder"
 	case $1 in
 	1.36*) echo "$MASK36" > "$SB/etc/portage/package.mask/zoneminder" ;;
+	'master snapshots') echo "$MASKSNAP" > "$SB/etc/portage/package.mask/zoneminder" ;;
 	*) rm -f "$SB/etc/portage/package.mask/zoneminder" ;;
 	esac
 }

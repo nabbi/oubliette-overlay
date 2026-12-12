@@ -15,7 +15,7 @@
 #   ~/.cache/oubliette/pycargoebuild-venv/bin).
 #
 # Commits are picked along first parents, as git-r3's EGIT_COMMIT_DATE does.
-# zoneminder snapshots get no KEYWORDS: hosts opt in with ** on a version atom, see
+# zoneminder snapshots get no KEYWORDS: hosts opt in with ** and mask the live ebuilds, see
 # www-misc/zoneminder/README.md. Upstream is read from a bare clone in
 # ~/.cache/oubliette/<package>.git.
 set -eu
