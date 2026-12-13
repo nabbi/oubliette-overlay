@@ -96,9 +96,10 @@ masters entry`. Known constraints to work around, not to try to bypass:
   repo's `Manifest` files are **not thin** — they include an `EBUILD <file>
   <size> BLAKE2B <hash> SHA512 <hash>` line for the ebuild itself, not just
   `DIST` lines for the tarball. Editing the ebuild without updating that
-  line leaves a stale digest that `repoman`/`pkgcheck` will flag. `egencache
-  --update`/`ebuild <file> manifest` need the synced master repo this
-  environment doesn't have, so compute and patch it by hand:
+  line leaves a stale digest that `.github/scripts/verify-manifest.sh` will
+  flag. Run `pkgdev manifest` in the package directory (the pre-commit hook
+  does this for staged packages). Only where that fails for lack of a synced
+  master repo, compute and patch it by hand:
   ```sh
   python3 -c "
   import hashlib
