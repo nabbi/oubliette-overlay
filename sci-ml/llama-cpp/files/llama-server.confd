@@ -1,0 +1,27 @@
+# /etc/conf.d/llama-server
+# llama-server reads its options from LLAMA_ARG_* variables as well as from
+# the command line; see llama-server --help for both spellings. Every
+# LLAMA_ARG_* set here is passed on.
+
+# Listen address and port (defaults: 127.0.0.1, 8080)
+#LLAMA_ARG_HOST="127.0.0.1"
+#LLAMA_ARG_PORT="8080"
+
+# Router mode: serve every GGUF file (or directory of split/mmproj files)
+# under this directory, loading the one a request names in "model".
+#LLAMA_ARG_MODELS_DIR="/var/lib/llama-cpp/models"
+#LLAMA_ARG_MODELS_MAX="1"
+
+# Or a single model, which turns router mode off:
+#LLAMA_ARG_MODEL="/var/lib/llama-cpp/models/model.gguf"
+
+# Layers to offload to the GPU (needs sci-ml/ggml[vulkan], [rocm] or [cuda])
+#LLAMA_ARG_N_GPU_LAYERS="999"
+#LLAMA_ARG_CTX_SIZE="16384"
+#LLAMA_ARG_FLASH_ATTN="on"
+
+# Require a bearer token, one key per line in the file
+#LLAMA_ARG_API_KEY_FILE="/etc/llama-server.keys"
+
+# Anything else, as command line options
+#LLAMA_SERVER_OPTS="--jinja"

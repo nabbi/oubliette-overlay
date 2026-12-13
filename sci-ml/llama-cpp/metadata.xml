@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>nic@boet.cc</email>
+	</maintainer>
+
+	<longdescription>
+		llama.cpp built on the system sci-ml/ggml, which provides the CPU and
+		GPU backends (Vulkan, ROCm, CUDA, OpenCL) for it and for sci-ml/ollama.
+		Installs llama-server with its web UI, llama-cli, the unified llama
+		binary and the GGUF tools (quantize, bench, perplexity, gguf-split),
+		with an OpenRC and a systemd service for llama-server. Started from
+		the GURU ebuild.
+	</longdescription>
+
+	<use>
+		<flag name="cuda">Require <pkg>sci-ml/ggml</pkg> with its CUDA backend</flag>
+		<flag name="opencl">Require <pkg>sci-ml/ggml</pkg> with its OpenCL backend</flag>
+		<flag name="openssl">Use <pkg>dev-libs/openssl</pkg> for HTTPS, to download models from Hugging Face</flag>
+		<flag name="rocm">Require <pkg>sci-ml/ggml</pkg> with its ROCm backend (AMD GPUs)</flag>
+		<flag name="rpc">Require <pkg>sci-ml/ggml</pkg> with its RPC backend; installs ggml-rpc-server</flag>
+		<flag name="vulkan">Require <pkg>sci-ml/ggml</pkg> with its Vulkan backend</flag>
+	</use>
+
+	<upstream>
+		<remote-id type="github">ggml-org/llama.cpp</remote-id>
+	</upstream>
+</pkgmetadata>

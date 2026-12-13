@@ -1,0 +1,28 @@
+#!/sbin/openrc-run
+# Copyright 2026 Gentoo Authors
+# Distributed under the terms of the GNU General Public License v2
+
+description="llama.cpp OpenAI-compatible inference server"
+supervisor=supervise-daemon
+command="/usr/bin/llama-server"
+command_args="${LLAMA_SERVER_OPTS}"
+command_user="llama-cpp:llama-cpp"
+directory="/var/lib/llama-cpp"
+output_log="/var/log/llama-server.log"
+error_log="/var/log/llama-server.log"
+respawn_delay=3
+
+: "${LLAMA_ARG_HOST:=127.0.0.1}"
+: "${LLAMA_ARG_PORT:=8080}"
+: "${LLAMA_ARG_MODELS_DIR:=/var/lib/llama-cpp/models}"
+# every LLAMA_ARG_* set in /etc/conf.d/llama-server
+export $(set | sed -n 's/^\(LLAMA_ARG_[A-Z0-9_]*\)=.*/\1/p')
+export HOME=/var/lib/llama-cpp LLAMA_CACHE=/var/lib/llama-cpp/cache
+
+depend() {
+	need net
+}
+
+start_pre() {
+	checkpath -f -o llama-cpp:llama-cpp -m 0640 /var/log/llama-server.log
+}

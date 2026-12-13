@@ -1,0 +1,30 @@
+[Unit]
+Description=llama.cpp OpenAI-compatible inference server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=llama-cpp
+Group=llama-cpp
+# GPU access: render -> /dev/dri/renderD* and /dev/kfd (ROCm), video -> NVIDIA
+SupplementaryGroups=render video
+WorkingDirectory=/var/lib/llama-cpp
+Environment=HOME=/var/lib/llama-cpp
+Environment=LLAMA_CACHE=/var/lib/llama-cpp/cache
+Environment=LLAMA_ARG_HOST=127.0.0.1
+Environment=LLAMA_ARG_PORT=8080
+Environment=LLAMA_ARG_MODELS_DIR=/var/lib/llama-cpp/models
+# systemctl edit llama-server: more Environment=LLAMA_ARG_* lines, or
+# LLAMA_SERVER_OPTS for command line options
+Environment=LLAMA_SERVER_OPTS=
+ExecStart=/usr/bin/llama-server $LLAMA_SERVER_OPTS
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+ReadWritePaths=/var/lib/llama-cpp
+
+[Install]
+WantedBy=multi-user.target
