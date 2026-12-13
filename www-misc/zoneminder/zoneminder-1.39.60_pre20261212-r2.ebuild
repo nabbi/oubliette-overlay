@@ -27,14 +27,14 @@ if [[ ${PV} == 9999 || ${MY_PV_P} == 9999 ]]; then
 else
 	# Snapshot ebuilds (<version.txt>_pre<commit date>, scripts/snapshot.sh)
 	# take an untagged upstream commit, MY_ZM_COMMIT; releases take the tag.
-	MY_ZM_COMMIT=""
+	MY_ZM_COMMIT="abed97c6ba2f7af14aec6cd539dedbb950066dbf"
 
 	# Portage normally handles the pinned submodule releases fine,
 	# however upstream had multiple regressions from accidentally touching them,
 	# so we re-pin here to avoid breaking our gentoo builds
 	MY_CRUD_V="14292374ccf1328f2d5db20897bd06f99ba4d938"
 	MY_CAKEPHP_V="ea90c0cd7f6e24333a90885e563b5d30b793db29"
-	MY_RTSP_V="a071599575f60a6f1f424e1f9b408dad7da734a8"
+	MY_RTSP_V="a8781ec608d0252d4752b64fe2b199b35bcc1695"
 	MY_CXXURL_V="eaf46c0207df24853a238d4499e7f4426d9d234c"
 
 	if [[ -n ${MY_ZM_COMMIT} ]]; then
@@ -57,7 +57,6 @@ else
 			${ZM_PHP_API_URI}/releases/download/v${ZM_PHP_API_PV}/zm-php-api-${ZM_PHP_API_PV}.tar.gz
 		)"
 
-	KEYWORDS="~amd64"
 fi
 
 LICENSE="GPL-2"
@@ -106,8 +105,10 @@ nginx? (
 #   DBD-mysql: ZoneMinder's CMake links it directly.
 # - dev-db/mariadb-connector-c installs libmariadb.so and /usr/include/mariadb
 #   only; ZoneMinder's CMake finds those with
-#   files/${PN}-1.38.5-mariadb-connector.patch (PATCHES below) until upstream
-#   merges PR #5495 (issue #5494). On 1.38 the patch only matters when both libraries are present.
+#   files/${PN}-1.38.5-mariadb-connector.patch (PATCHES below) on 1.38.
+#   Master has the same change since 401f37da3 (PR #5495, 2026-11-08), so 9999
+#   and 1.39 snapshots from then on take no patch (it no longer applies there).
+#   On 1.38 the patch only matters when both libraries are present.
 if [[ ${PV} == 9999 || ${MY_PV_MM} == 1.39 ]]; then
 	IUSE+=" mariadb"
 	DEPEND_DB="
@@ -127,11 +128,14 @@ else
 	"
 fi
 
+# dev-lang/php[unicode] is mbstring: master calls mb_strlen() unguarded when a
+# password is set (web/includes/auth.php passwordProblem()); 1.38 only uses it
+# behind extension_loaded('mbstring').
 DEPEND="
 app-eselect/eselect-php
 dev-cpp/nlohmann_json
 dev-lang/perl:=
-dev-lang/php:*[curl,gd,inifile,intl,pdo,mysql,mysqli,sockets,sysvipc]
+>=dev-lang/php-8.0:*[curl,gd,inifile,intl,pdo,mysql,mysqli,sockets,sysvipc,unicode]
 dev-libs/libpcre2
 dev-perl/Archive-Zip
 dev-perl/Class-Std-Fast
@@ -180,6 +184,34 @@ RDEPEND="
 	${DEPEND}
 	apiv3? ( www-misc/zm-api )
 "
+# USE=neolink (master only): neolink:// Source Paths for Reolink cameras that
+# only speak Baichuan (TCP 9000; no RTSP, ONVIF or HTTP). Master has them
+# since 11bab2166 (PR #9046), so the flag only pulls in media-video/neolink,
+# which ZoneMinder runs one of per such monitor on loopback. The
+# 1.39.59_pre20261207 snapshot still patches the support in.
+if [[ ${PV} == 9999 || ${MY_PV_MM} == 1.39 ]]; then
+	IUSE+=" neolink"
+	RDEPEND+=" neolink? ( >=media-video/neolink-0.6.3_p20261204 )"
+fi
+# USE=audiomotion (master only): the audio visualization on the Watch,
+# Montage, Event and Monitor pages is drawn by audioMotion-analyzer, which
+# upstream leaves out because it is AGPL-3.0-or-later
+# (web/skins/classic/assets/audioMotion-analyzer/src/help.txt). Without it
+# those pages say 'Requires installation of the file "skins/classic/assets/
+# audioMotion-analyzer/src/audioMotion-analyzer.js"'. The file is the ES
+# module src/audioMotion-analyzer.js from the npm package (86 KB; GitHub's tag
+# tarball carries 46 MB of demo media for the same file). AUDIOMOTION_PV must equal
+# SUPPORTED_AUDIO_MOTION_ANALYZER_VERSION in skins/classic/js/
+# audioMotionAnalyzer.js: src_prepare checks it.
+if [[ ${PV} == 9999 || ${MY_PV_MM} == 1.39 ]]; then
+	AUDIOMOTION_PV="4.5.4"
+	IUSE+=" +audiomotion"
+	LICENSE+=" audiomotion? ( AGPL-3+ )"
+	SRC_URI+="
+		audiomotion? (
+			https://registry.npmjs.org/audiomotion-analyzer/-/audiomotion-analyzer-${AUDIOMOTION_PV}.tgz
+		)"
+fi
 BDEPEND="test? ( apiv2-php? ( dev-lang/php:*[cli] ) )"
 
 MY_ZM_WEBDIR=/usr/share/zoneminder/www
@@ -220,19 +252,31 @@ src_unpack() {
 			git-r3_fetch "${repo}" "refs/heads/${ZM_PHP_API_BRANCH:-main}" zm-php-api
 			git-r3_checkout "${repo}" "${ZM_PHP_API_S}" zm-php-api
 		fi
+		if in_iuse audiomotion && use audiomotion; then
+			unpack audiomotion-analyzer-${AUDIOMOTION_PV}.tgz
+		fi
 	else
 		default
 	fi
 }
 
-# CMake: find MariaDB Connector/C by its own names (see DEPEND_DB above);
-# upstream PR #5495, drop the patch once it is merged.
-PATCHES=(
-	"${FILESDIR}/${PN}-1.38.5-mariadb-connector.patch"
-)
+# CMake: find MariaDB Connector/C by its own names (see DEPEND_DB above).
+# Merged on master as 401f37da3 (PR #5495); 1.38 still needs the patch.
+if [[ ${PV} != 9999 && ${MY_PV_MM} != 1.39 ]]; then
+	PATCHES=(
+		"${FILESDIR}/${PN}-1.38.5-mariadb-connector.patch"
+	)
+fi
 
 src_prepare() {
 	cmake_src_prepare
+
+	# Probe runs arp-scan through pkexec; upstream's polkit action names
+	# /usr/sbin/arp-scan, net-analyzer/arp-scan installs /usr/bin/arp-scan.
+	sed -i "s:/usr/sbin/arp-scan:${EPREFIX}/usr/bin/arp-scan:" \
+		misc/com.zoneminder.arp-scan.policy.in || die
+	grep -q "${EPREFIX}/usr/bin/arp-scan" misc/com.zoneminder.arp-scan.policy.in \
+		|| die "arp-scan polkit policy path not updated"
 
 	# Master (9999, 1.39 snapshots): our security fixes that upstream has not
 	# merged yet, in order (scripts/security-patches.sh). The set is empty
@@ -250,6 +294,23 @@ src_prepare() {
 		# Web server configurations stay as they are: api/app/webroot/index.php
 		# forwards to the new front controller.
 		"${ZM_PHP_API_S}"/tools/zm-overlay.sh "${S}" || die "zm-php-api overlay failed"
+	fi
+
+	if in_iuse audiomotion && use audiomotion; then
+		local am_want
+		am_want=$(sed -n "s/^window\.SUPPORTED_AUDIO_MOTION_ANALYZER_VERSION = '\(.*\)';/\1/p" \
+			web/skins/classic/js/audioMotionAnalyzer.js) || die
+		if [[ ${am_want} != "${AUDIOMOTION_PV}" ]]; then
+			local am_msg="ZoneMinder wants audioMotion-analyzer '${am_want}', the ebuild fetches ${AUDIOMOTION_PV}"
+			# live: install it anyway, the Monitor page then reports the mismatch
+			if [[ ${PV} == 9999 || ${MY_PV_P} == 9999 ]]; then
+				ewarn "${am_msg}"
+			else
+				die "${am_msg}: bump AUDIOMOTION_PV"
+			fi
+		fi
+		cp "${WORKDIR}/package/src/audioMotion-analyzer.js" \
+			web/skins/classic/assets/audioMotion-analyzer/src/ || die
 	fi
 
 	if ! [[ ${PV} == 9999 || ${MY_PV_P} == 9999 ]]; then
@@ -298,9 +359,18 @@ src_configure() {
 		-DZM_JWT_BACKEND=jwt_cpp
 		-DZM_CRYPTO_BACKEND=openssl
 		-DZM_NO_RTSPSERVER=OFF
+		# Found on the build host otherwise; Probe falls back to the ARP
+		# table without it. arp-scan is an optfeature (pkg_postinst).
+		-DZM_PATH_ARP_SCAN="${EPREFIX}/usr/bin/arp-scan"
 	)
 	if in_iuse vlc; then
 		mycmakeargs+=( -DZM_NO_LIBVLC="$(usex vlc OFF ON)" )
+	fi
+	# Master: ZoneMinder uses neolink when it is an executable file at this
+	# path. Named here so the build host's PATH does not decide it; set
+	# without USE=neolink too, for a neolink installed some other way.
+	if [[ ${PV} == 9999 || ${MY_PV_MM} == 1.39 ]]; then
+		mycmakeargs+=( -DZM_PATH_NEOLINK="${EPREFIX}/usr/bin/neolink" )
 	fi
 
 	cmake_src_configure
@@ -455,6 +525,18 @@ pkg_postinst() {
 		elog "Then follow the zm-api install notes (emerge --config www-misc/zm-api, zm-api-db bridge)."
 	fi
 
+	if in_iuse neolink && use neolink; then
+		elog "USE=neolink: an FFmpeg monitor with Source Path"
+		elog "    neolink://host[:port][/main|/sub|/extern][?channel=N]"
+		elog "and the camera login in Username and Password is read through a neolink that"
+		elog "ZoneMinder starts for it on 127.0.0.1, port ZM_NEOLINK_PORT (8654) plus the"
+		elog "monitor Id. Restart zoneminder; nothing else has to be set. ZoneMinder uses"
+		elog "${EPREFIX}/usr/bin/neolink when it is there (ZM_PATH_NEOLINK= in a file under"
+		elog "/etc/zm/conf.d turns it off). 'zmupdate.pl -f' adds ZM_NEOLINK_PORT to Options"
+		elog "if you want to change the port. The neolink service of media-video/neolink is"
+		elog "not needed for this."
+	fi
+
 	if use apiv2-php || use apiv3; then
 		elog "API documentation: https://<this host>/zm/api-docs/ (the /zm/api-docs block of the"
 		elog "web server example)."
@@ -467,17 +549,6 @@ pkg_postinst() {
 		elog "ZoneMinder can connect to a remote database if desired"
 		optfeature_header "Mysql compatible database server"
 		optfeature "Install if you don't already have one" virtual/mysql
-		elog ""
-		elog "There are optional features/enhancements that can be added"
-		optfeature_header "Onvif Access"
-		optfeature "Event monitoring" dev-perl/SOAP-Lite
-		optfeature_header "Email"
-		optfeature "Older email package (if new one isn't working)" dev-perl/MIME-tools
-		optfeature_header "Event creation enhancements"
-		optfeature "Retrieves image size" dev-perl/Image-Info
-		optfeature_header "Storage"
-		optfeature "Archive to SFTP server" dev-perl/Net-SFTP-Foreign
-		optfeature "Copy to Amazon S3 bucket" dev-perl/Net-Amazon-S3 dev-perl/File-Slurp
 	else
 		local v
 		for v in ${REPLACING_VERSIONS}; do
@@ -486,6 +557,18 @@ pkg_postinst() {
 			fi
 		done
 	fi
+
+	# Every install and upgrade: optfeature lists only what is missing
+	optfeature_header "Optional features/enhancements"
+	optfeature "ONVIF event monitoring" dev-perl/SOAP-Lite
+	optfeature "PTZ control and ONVIF of cameras over HTTPS" dev-perl/LWP-Protocol-https
+	optfeature "PTZ control of AMLink cameras" dev-perl/CryptX
+	optfeature "network scan in Add Monitors > Probe (else the ARP table only)" net-analyzer/arp-scan
+	optfeature "filter emails with an HTML body (text part)" dev-perl/HTML-Formatter
+	optfeature "older email package (if new one isn't working)" dev-perl/MIME-tools
+	optfeature "image size in event creation" dev-perl/Image-Info
+	optfeature "filter archive to an SFTP server" dev-perl/Net-SFTP-Foreign
+	optfeature "filter copy to an Amazon S3 bucket" dev-perl/Net-Amazon-S3 dev-perl/File-Slurp
 
 	# 2026-10-22 PHP2Shell: mod_php reuses a child after a request-startup
 	# out-of-memory error; php-fpm's example pool sets pm.max_requests = 1

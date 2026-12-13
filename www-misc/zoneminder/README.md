@@ -48,7 +48,7 @@ printf '%s\n' dev-perl/Class-Std dev-perl/Class-Std-Fast dev-perl/HTTP-Lite \
   dev-perl/URI-Encode dev-perl/X10 > /etc/portage/package.accept_keywords/zoneminder-deps
 # with USE=nginx, use fpm instead of apache2 on both lines
 cat > /etc/portage/package.use/zoneminder-php <<'END'
-dev-lang/php apache2 curl gd inifile intl mysql mysqli pdo sockets sysvipc
+dev-lang/php apache2 curl gd inifile intl mysql mysqli pdo sockets sysvipc unicode
 app-eselect/eselect-php apache2
 END
 ```

@@ -247,6 +247,13 @@ fi
 src_prepare() {
 	cmake_src_prepare
 
+	# Probe runs arp-scan through pkexec; upstream's polkit action names
+	# /usr/sbin/arp-scan, net-analyzer/arp-scan installs /usr/bin/arp-scan.
+	sed -i "s:/usr/sbin/arp-scan:${EPREFIX}/usr/bin/arp-scan:" \
+		misc/com.zoneminder.arp-scan.policy.in || die
+	grep -q "${EPREFIX}/usr/bin/arp-scan" misc/com.zoneminder.arp-scan.policy.in \
+		|| die "arp-scan polkit policy path not updated"
+
 	# Master (9999, 1.39 snapshots): our security fixes that upstream has not
 	# merged yet, in order (scripts/security-patches.sh). The set is empty
 	# when everything is merged (2026-11-08: all 19 were, checked against
@@ -311,6 +318,9 @@ src_configure() {
 		-DZM_JWT_BACKEND=jwt_cpp
 		-DZM_CRYPTO_BACKEND=openssl
 		-DZM_NO_RTSPSERVER=OFF
+		# Found on the build host otherwise; Probe falls back to the ARP
+		# table without it. arp-scan is an optfeature (pkg_postinst).
+		-DZM_PATH_ARP_SCAN="${EPREFIX}/usr/bin/arp-scan"
 	)
 	if in_iuse vlc; then
 		mycmakeargs+=( -DZM_NO_LIBVLC="$(usex vlc OFF ON)" )
@@ -498,17 +508,6 @@ pkg_postinst() {
 		elog "ZoneMinder can connect to a remote database if desired"
 		optfeature_header "Mysql compatible database server"
 		optfeature "Install if you don't already have one" virtual/mysql
-		elog ""
-		elog "There are optional features/enhancements that can be added"
-		optfeature_header "Onvif Access"
-		optfeature "Event monitoring" dev-perl/SOAP-Lite
-		optfeature_header "Email"
-		optfeature "Older email package (if new one isn't working)" dev-perl/MIME-tools
-		optfeature_header "Event creation enhancements"
-		optfeature "Retrieves image size" dev-perl/Image-Info
-		optfeature_header "Storage"
-		optfeature "Archive to SFTP server" dev-perl/Net-SFTP-Foreign
-		optfeature "Copy to Amazon S3 bucket" dev-perl/Net-Amazon-S3 dev-perl/File-Slurp
 	else
 		local v
 		for v in ${REPLACING_VERSIONS}; do
@@ -517,6 +516,17 @@ pkg_postinst() {
 			fi
 		done
 	fi
+
+	# Every install and upgrade: optfeature lists only what is missing
+	optfeature_header "Optional features/enhancements"
+	optfeature "ONVIF event monitoring" dev-perl/SOAP-Lite
+	optfeature "PTZ control and ONVIF of cameras over HTTPS" dev-perl/LWP-Protocol-https
+	optfeature "network scan in Add Monitors > Probe (else the ARP table only)" net-analyzer/arp-scan
+	optfeature "filter emails with an HTML body (text part)" dev-perl/HTML-Formatter
+	optfeature "older email package (if new one isn't working)" dev-perl/MIME-tools
+	optfeature "image size in event creation" dev-perl/Image-Info
+	optfeature "filter archive to an SFTP server" dev-perl/Net-SFTP-Foreign
+	optfeature "filter copy to an Amazon S3 bucket" dev-perl/Net-Amazon-S3 dev-perl/File-Slurp
 
 	# 2026-10-22 PHP2Shell: mod_php reuses a child after a request-startup
 	# out-of-memory error; php-fpm's example pool sets pm.max_requests = 1
