@@ -5,7 +5,7 @@ EAPI=8
 
 PYTHON_COMPAT=( python3_{12..15} )
 ROCM_VERSION=7.2  # controls AMDGPU_TARGETS
-ROCM_MIN_VERSION=6.1  # src/ggml-hip/CMakeList.txt
+ROCM_MIN_VERSION=6.3  # src/ggml-hip/CMakeLists.txt
 
 inherit cmake cuda flag-o-matic python-any-r1 rocm toolchain-funcs
 
@@ -36,7 +36,7 @@ X86_CPU_FLAGS=(
 	sse4_2
 )
 CPU_FLAGS=( "${X86_CPU_FLAGS[@]/#/cpu_flags_x86_}" )
-IUSE="blas flexiblas ${CPU_FLAGS[*]} cuda opencl openmp rocm test vulkan"
+IUSE="blas flexiblas ${CPU_FLAGS[*]} cuda opencl openmp rocm rpc test vulkan"
 
 REQUIRED_USE="rocm? ( ${ROCM_REQUIRED_USE} )"
 
@@ -75,10 +75,6 @@ BDEPEND="
 
 DOCS=( AUTHORS CONTRIBUTING.md docs/gguf.md README.md )
 
-PATCHES=(
-	"${FILESDIR}"/${PN}-0.28.0-llvm-23.patch
-)
-
 pkg_pretend() {
 	[[ ${MERGE_TYPE} != binary ]] && use openmp && tc-check-openmp
 }
@@ -108,6 +104,9 @@ src_configure() {
 		-DGGML_HIP_MMQ_MFMA=OFF
 		-DGGML_LTO=OFF # only adds flags
 		-DGGML_CCACHE=OFF
+		# llama.cpp turns these on for its bundled ggml; standalone they default off
+		-DGGML_LLAMAFILE=ON
+		-DGGML_CUDA_GRAPHS=$(usex cuda)
 
 		# CPU Flags
 		-DGGML_AMX_BF16=$(usex cpu_flags_x86_amx_bf16)
@@ -127,7 +126,9 @@ src_configure() {
 		-DGGML_BLAS=$(usex blas)
 		-DGGML_CUDA=$(usex cuda)
 		-DGGML_HIP=$(usex rocm)
+		-DGGML_OPENCL=$(usex opencl)
 		-DGGML_OPENMP=$(usex openmp)
+		-DGGML_RPC=$(usex rpc)
 		-DGGML_VULKAN=$(usex vulkan)
 
 		-DGGML_BUILD_TESTS=$(usex test)
@@ -151,6 +152,14 @@ src_configure() {
 				-DBLA_PKGCONFIG_BLAS=cblas
 			)
 		fi
+	fi
+
+	if use opencl; then
+		# the Adreno binary kernel library is a download at build time
+		mycmakeargs+=(
+			-DGGML_OPENCL_USE_ADRENO_BIN_KERNELS=OFF
+			-DGGML_OPENCL_ADRENO_BIN_KERNELS_FETCH=OFF
+		)
 	fi
 
 	if use cuda; then
