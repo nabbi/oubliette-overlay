@@ -3,7 +3,7 @@
 
 EAPI=8
 
-inherit cmake go-module systemd
+inherit cmake flag-o-matic go-module systemd
 
 DESCRIPTION="Get up and running with Llama 3, Mistral, Gemma, and other language models"
 HOMEPAGE="https://ollama.com"
@@ -14,7 +14,7 @@ if [[ ${PV} == *9999* ]]; then
 	LLAMA_CPP_URI="https://github.com/ggml-org/llama.cpp.git"
 else
 	# the llama.cpp tag is in the release's LLAMA_CPP_VERSION
-	LLAMA_CPP_tag=b12257
+	LLAMA_CPP_tag=b13085
 
 	SRC_URI="
 		https://github.com/ollama/${PN}/archive/refs/tags/v${PV}.tar.gz -> ${P}.gh.tar.gz
@@ -35,7 +35,7 @@ RESTRICT="mirror test"
 DEPEND="
 	acct-group/ollama
 	acct-user/ollama
-	>=sci-ml/ggml-0.29.0:=[rocm?,vulkan?]
+	>=sci-ml/ggml-1.2.0:=[rocm?,vulkan?]
 "
 RDEPEND="
 	${DEPEND}
@@ -94,6 +94,13 @@ src_prepare() {
 }
 
 src_configure() {
+	# libggml-cuda.so needs libcuda.so.1, which comes with the driver, not
+	# the toolkit: a host without nvidia-drivers (binhost, container) fails
+	# the link on the driver's symbols, though they resolve at run time
+	if has_version -d "sci-ml/ggml[cuda]"; then
+		append-ldflags -Wl,--allow-shlib-undefined
+	fi
+
 	# Configure Embedded local Server
 	local llama_src="${BUILD_DIR}/_deps/llama_cpp-src"
 	local mycmakeargs=(
