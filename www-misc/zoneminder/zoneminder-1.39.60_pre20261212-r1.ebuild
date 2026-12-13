@@ -190,6 +190,25 @@ if [[ ${PV} == 9999 || ${MY_PV_MM} == 1.39 ]]; then
 	IUSE+=" neolink"
 	RDEPEND+=" neolink? ( >=media-video/neolink-0.6.3_p20261204 )"
 fi
+# USE=audiomotion (master only): the audio visualization on the Watch,
+# Montage, Event and Monitor pages is drawn by audioMotion-analyzer, which
+# upstream leaves out because it is AGPL-3.0-or-later
+# (web/skins/classic/assets/audioMotion-analyzer/src/help.txt). Without it
+# those pages say 'Requires installation of the file "skins/classic/assets/
+# audioMotion-analyzer/src/audioMotion-analyzer.js"'. The file is the ES
+# module src/audioMotion-analyzer.js from the npm package (86 KB; GitHub's tag
+# tarball carries 46 MB of demo media for the same file). AUDIOMOTION_PV must equal
+# SUPPORTED_AUDIO_MOTION_ANALYZER_VERSION in skins/classic/js/
+# audioMotionAnalyzer.js: src_prepare checks it.
+if [[ ${PV} == 9999 || ${MY_PV_MM} == 1.39 ]]; then
+	AUDIOMOTION_PV="4.5.4"
+	IUSE+=" +audiomotion"
+	LICENSE+=" audiomotion? ( AGPL-3+ )"
+	SRC_URI+="
+		audiomotion? (
+			https://registry.npmjs.org/audiomotion-analyzer/-/audiomotion-analyzer-${AUDIOMOTION_PV}.tgz
+		)"
+fi
 BDEPEND="test? ( apiv2-php? ( dev-lang/php:*[cli] ) )"
 
 MY_ZM_WEBDIR=/usr/share/zoneminder/www
@@ -230,6 +249,9 @@ src_unpack() {
 			git-r3_fetch "${repo}" "refs/heads/${ZM_PHP_API_BRANCH:-main}" zm-php-api
 			git-r3_checkout "${repo}" "${ZM_PHP_API_S}" zm-php-api
 		fi
+		if in_iuse audiomotion && use audiomotion; then
+			unpack audiomotion-analyzer-${AUDIOMOTION_PV}.tgz
+		fi
 	else
 		default
 	fi
@@ -262,6 +284,23 @@ src_prepare() {
 		# Web server configurations stay as they are: api/app/webroot/index.php
 		# forwards to the new front controller.
 		"${ZM_PHP_API_S}"/tools/zm-overlay.sh "${S}" || die "zm-php-api overlay failed"
+	fi
+
+	if in_iuse audiomotion && use audiomotion; then
+		local am_want
+		am_want=$(sed -n "s/^window\.SUPPORTED_AUDIO_MOTION_ANALYZER_VERSION = '\(.*\)';/\1/p" \
+			web/skins/classic/js/audioMotionAnalyzer.js) || die
+		if [[ ${am_want} != "${AUDIOMOTION_PV}" ]]; then
+			local am_msg="ZoneMinder wants audioMotion-analyzer '${am_want}', the ebuild fetches ${AUDIOMOTION_PV}"
+			# live: install it anyway, the Monitor page then reports the mismatch
+			if [[ ${PV} == 9999 || ${MY_PV_P} == 9999 ]]; then
+				ewarn "${am_msg}"
+			else
+				die "${am_msg}: bump AUDIOMOTION_PV"
+			fi
+		fi
+		cp "${WORKDIR}/package/src/audioMotion-analyzer.js" \
+			web/skins/classic/assets/audioMotion-analyzer/src/ || die
 	fi
 
 	if ! [[ ${PV} == 9999 || ${MY_PV_P} == 9999 ]]; then

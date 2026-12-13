@@ -21,6 +21,7 @@
 		<flag name="apiv2-cake">Serve API v2 at /zm/api with upstream's CakePHP 2 API (default; exclusive with apiv2-php; 1.38 and later)</flag>
 		<flag name="apiv2-php">Serve API v2 at /zm/api with zm-php-api (https://github.com/nabbi/zm-php-api), a CakePHP-free API answering the same requests, layered over web/api in place of CakePHP (exclusive with apiv2-cake; 1.38 and later)</flag>
 		<flag name="apiv3">Also install <pkg>www-misc/zm-api</pkg>, the Rust API v3 at /zm/api/v3 that is meant to replace API v2, as a service on 127.0.0.1:8080 next to API v2, and enable the /zm/api/v3 proxy block in the web server examples (1.38 and later)</flag>
+		<flag name="audiomotion">Install the audioMotion-analyzer JavaScript library (AGPL-3+, which upstream does not ship) for the audio visualization on the Watch, Montage, Event and Monitor pages (9999 and the 1.39 snapshots only; 1.38 has no audio visualization)</flag>
 		<flag name="curl">Enable using <pkg>net-misc/curl</pkg> for streaming from cameras</flag>
 		<flag name="mariadb">Build against <pkg>dev-db/mariadb-connector-c</pkg> and drive the database from Perl with <pkg>dev-perl/DBD-MariaDB</pkg>, instead of <pkg>dev-db/mysql-connector-c</pkg> with <pkg>dev-perl/DBD-mysql</pkg> (9999 and the 1.39 snapshots only: 1.38 has no DBD::MariaDB support). Either client library works with a MariaDB or MySQL server</flag>
 		<flag name="gcrypt">Link <pkg>dev-libs/libgcrypt</pkg> for RTSP authentication (1.36 only; 1.38 and later do not use it, so the flag only adds the dependency)</flag>

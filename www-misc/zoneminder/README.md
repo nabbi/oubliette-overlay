@@ -10,6 +10,7 @@ snapshots, and 1.36.
 | `apiv2-cake` (default) | API v2 at `/zm/api` from upstream's CakePHP 2 API |
 | `apiv2-php` | API v2 from [zm-php-api](https://github.com/nabbi/zm-php-api), a CakePHP-free drop-in |
 | `apiv3` | Adds [`www-misc/zm-api`](../zm-api/README.md), the Rust API v3, next to API v2 |
+| `audiomotion` (default) | Installs [audioMotion-analyzer](https://github.com/hvianna/audioMotion-analyzer) (AGPL-3+, not shipped by upstream) for the audio visualization on the Watch, Montage and Event pages. Master only |
 | `apache2` (default) / `nginx` | Web server |
 | `mariadb` | MariaDB Connector/C and DBD::MariaDB (master only) |
 | `neolink` | `neolink://` Source Paths for Baichuan-only Reolink cameras: pulls in [`media-video/neolink`](../../media-video/neolink), which master runs per monitor since upstream 11bab2166 (`1.39.59_pre20261207` patches the support in). Master only |
