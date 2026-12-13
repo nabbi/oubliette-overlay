@@ -168,7 +168,17 @@ src_configure() {
 		cuda_sanitize
 		mycmakeargs+=(
 			-DCMAKE_CUDA_FLAGS="${NVCCFLAGS}"
+			# found and linked when present, automagic
+			-DGGML_CUDA_NCCL=OFF
 		)
+		# ggml-cuda picks its own arch list before CMake reads CUDAARCHS
+		if [[ -n ${CUDAARCHS} ]]; then
+			mycmakeargs+=( -DCMAKE_CUDA_ARCHITECTURES="${CUDAARCHS}" )
+		else
+			einfo "CUDAARCHS is unset: building ggml-cuda for every arch from"
+			einfo "Turing up. Set it in make.conf to the GPU's compute capability,"
+			einfo "e.g. CUDAARCHS=\"89\" for RTX 40xx, for a much shorter build."
+		fi
 	fi
 
 	if use rocm; then
