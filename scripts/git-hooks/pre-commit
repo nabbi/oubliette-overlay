@@ -1,9 +1,29 @@
 #!/bin/sh
-# Refreshes README.md's package metrics when a commit adds, removes or
-# renames ebuilds. Enable once per clone:
+# Enable once per clone:
 #   git config core.hooksPath scripts/git-hooks
-# Counts also move when ::gentoo changes; they catch up on the next such commit.
+#
+# 1. Regenerates the Manifest of every package with staged changes. Manifests
+#    here are thick (EBUILD, AUX and MISC digests), so an edited ebuild with an
+#    old Manifest fails .github/scripts/verify-manifest.sh and digest checks on
+#    sync.
+# 2. Refreshes README.md's package metrics when a commit adds, removes or
+#    renames ebuilds. Counts also move when ::gentoo changes; they catch up on
+#    the next such commit.
 top=$(git rev-parse --show-toplevel)
+cd "$top" || exit 1
+
+pkgs=$(git diff --cached --name-only -- '*/*/*' |
+	cut -d/ -f1,2 | sort -u)
+for pkg in $pkgs; do
+	case $pkg in .*|scripts/*|metadata/*|profiles/*|licenses/*|eclass/*) continue ;; esac
+	ls "$pkg"/*.ebuild >/dev/null 2>&1 || continue
+	(cd "$pkg" && pkgdev manifest) || {
+		echo "pre-commit: pkgdev manifest failed in $pkg" >&2
+		exit 1
+	}
+	git add "$pkg"/Manifest
+done
+
 git diff --cached --name-only --diff-filter=ADR -- '*.ebuild' | grep -q . || exit 0
 if ! git diff --quiet -- README.md; then
 	echo "pre-commit: README.md has unstaged changes, not refreshing package metrics" >&2
