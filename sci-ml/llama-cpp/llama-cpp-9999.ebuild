@@ -5,7 +5,7 @@ EAPI=8
 
 PYTHON_COMPAT=( python3_{12..15} )
 
-inherit cmake python-any-r1 systemd
+inherit cmake flag-o-matic python-any-r1 systemd
 
 # the ggml release vendored in ggml/ of this llama.cpp release
 GGML_PV=1.2.0
@@ -94,6 +94,13 @@ src_prepare() {
 }
 
 src_configure() {
+	# libggml-cuda.so needs libcuda.so.1, which comes with the driver, not
+	# the toolkit: a host without nvidia-drivers (binhost, container) fails
+	# the link on the driver's symbols, though they resolve at run time
+	if has_version -d "sci-ml/ggml[cuda]"; then
+		append-ldflags -Wl,--allow-shlib-undefined
+	fi
+
 	local mycmakeargs=(
 		-DLLAMA_USE_SYSTEM_GGML=ON
 
