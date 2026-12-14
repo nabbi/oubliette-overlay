@@ -89,6 +89,9 @@ src_unpack() {
 src_compile() {
 	# no network in the build sandbox
 	export SWAGGER_UI_DOWNLOAD_URL="file://${DISTDIR}/swagger-ui-${SWAGGER_UI_VER}.zip"
+	# Log lines carry each call site's source path; show /build/... instead
+	# of the portage work directory.
+	local -x RUSTFLAGS="${RUSTFLAGS} --remap-path-prefix=${WORKDIR}=/build"
 	cargo_src_compile --bin zm-api --bin migrator
 }
 
