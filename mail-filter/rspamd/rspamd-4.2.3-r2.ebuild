@@ -72,6 +72,9 @@ PATCHES=(
 	"${FILESDIR}/${PN}-3.12-unbundle-snowball.patch"
 	# gpt: a verdict is cached per text and context, not per text alone
 	"${FILESDIR}/${PN}-4.2.3-gpt-cache-context.patch"
+	# gpt: context.merge_system, the context snippet in the prompt's
+	# system message (llama.cpp's Qwen3.5 template takes only one)
+	"${FILESDIR}/${PN}-4.2.3-gpt-merge-system.patch"
 )
 
 src_prepare() {

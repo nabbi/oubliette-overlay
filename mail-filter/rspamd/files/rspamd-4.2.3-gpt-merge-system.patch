@@ -1,0 +1,57 @@
+gpt: optionally merge the context snippet into the prompt's system message
+
+The context snippet (llm_context, context_augment) goes in as a second
+system message. Some chat templates accept only one, at the start:
+Qwen3.5's in llama.cpp answers HTTP 500 "System message must be at the
+beginning". context.merge_system = true appends the snippet to the
+prompt's system message instead, keeping it out of the user role.
+Default false: unchanged behaviour.
+
+--- a/src/plugins/lua/gpt.lua
++++ b/src/plugins/lua/gpt.lua
+@@ -92,6 +92,7 @@
+     flagged_phrases = ["reset your password", "click here to verify"]; # optional list
+     last_labels_count = 10; # keep last N labels
+     as_system = true; # place context snippet as additional system message
++    merge_system = false; # append it to the prompt's system message instead (templates allowing one system message)
+   };
+ 
+   # Optional web search context (extract domains from URLs and search for context)
+@@ -226,6 +227,7 @@
+     flagged_phrases = { 'reset your password', 'click here to verify' },
+     last_labels_count = 10,
+     as_system = true, -- inject context snippet as system message; false => user message
++    merge_system = false, -- with as_system: append to the prompt's system message, not a second one
+     -- Optional gating using selectors and maps to enable/disable context dynamically
+     -- One can use either a simple enable_map or a full maps expression
+     -- Example enable_map:
+@@ -980,7 +982,13 @@
+     { role = 'system', content = settings.prompt }
+   }
+   if context_snippet and settings.context and settings.context.as_system ~= false then
+-    table.insert(sys_messages, { role = 'system', content = context_snippet })
++    if settings.context.merge_system then
++      -- One system message: some chat templates (Qwen3.5 in llama.cpp)
++      -- refuse a second one
++      sys_messages[1].content = sys_messages[1].content .. '\n\n' .. context_snippet
++    else
++      table.insert(sys_messages, { role = 'system', content = context_snippet })
++    end
+   elseif context_snippet and settings.context and settings.context.as_system == false then
+     table.insert(user_messages, 1, { role = 'user', content = context_snippet })
+   end
+@@ -1127,7 +1135,13 @@
+     { role = 'system', content = settings.prompt }
+   }
+   if context_snippet and settings.context and settings.context.as_system ~= false then
+-    table.insert(sys_messages, { role = 'system', content = context_snippet })
++    if settings.context.merge_system then
++      -- One system message: some chat templates (Qwen3.5 in llama.cpp)
++      -- refuse a second one
++      sys_messages[1].content = sys_messages[1].content .. '\n\n' .. context_snippet
++    else
++      table.insert(sys_messages, { role = 'system', content = context_snippet })
++    end
+   elseif context_snippet and settings.context and settings.context.as_system == false then
+     table.insert(user_messages, 1, { role = 'user', content = context_snippet })
+   end
