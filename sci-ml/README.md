@@ -18,9 +18,14 @@ Differences from ::gentoo's ebuild:
 - `USE=rpc` for the RPC backend.
 - `GGML_LLAMAFILE=ON` (CPU sgemm) and `GGML_CUDA_GRAPHS` with cuda, as
   llama.cpp sets for its bundled ggml.
-- vulkan depends on `dev-util/spirv-headers`: ggml-vulkan does
-  `find_package(SPIRV-Headers CONFIG REQUIRED)`, and with shaderc and
-  spirv-tools from binpkgs nothing else pulls it in.
+- vulkan: since 1.3.0 ggml-vulkan compiles its shaders at run time with a
+  Shaderc it builds and links in itself, not `glslc` at build time. CMake
+  would fetch Shaderc, glslang, SPIRV-Tools and SPIRV-Headers at configure
+  time; the ebuild has them in `SRC_URI` at the revisions of
+  `src/ggml-vulkan/cmake/shaderc/sources.json`, laid out as a Shaderc
+  checkout for `GGML_VULKAN_SHADERC_SOURCE_DIR`. **On a bump, copy the
+  commits from that file.** 1.2.0 needed `dev-util/spirv-headers` and
+  `media-libs/shaderc` instead.
 - ROCm minimum is 6.3.
 
 ### cuda
