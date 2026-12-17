@@ -60,6 +60,8 @@ PATCHES=(
 	# pending pull requests to seth-planet/flann
 	"${FILESDIR}"/${PN}-1.9.3-nnindex-opencl-virtuals.patch
 	"${FILESDIR}"/${PN}-1.9.3-soversion.patch
+	# not sent upstream yet
+	"${FILESDIR}"/${PN}-1.9.3-pkgconfig-lz4.patch
 )
 
 pkg_pretend() {

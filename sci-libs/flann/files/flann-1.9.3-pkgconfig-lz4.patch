@@ -1,0 +1,31 @@
+cmake: require liblz4 in flann.pc instead of pasting its ldflags
+
+LZ4_STATIC_LDFLAGS is a CMake list, so configure_file() writes it with
+its semicolons:
+
+  Libs: -L${libdir} -L/usr/lib64;-llz4 -lflann -lflann_cpp
+
+pkg-config reads "-L/usr/lib64;-llz4" as one library directory and
+-llz4 is lost. The headers call lz4 inline (serialization.h), so a
+consumer that takes its flags from flann.pc fails to link:
+
+  undefined reference to `LZ4_compress_HC_continue'
+  undefined reference to `LZ4_resetStreamHC'
+
+seen with media-gfx/hugin. PKG_EXTERNAL_DEPS is never set either, so
+Requires was empty. Name liblz4 there and let pkg-config resolve it.
+
+See-also: https://github.com/flann-lib/flann/pull/523
+
+--- a/cmake/flann.pc.in
++++ b/cmake/flann.pc.in
+@@ -7,7 +7,7 @@
+ Name: @PROJECT_NAME@
+ Description: @PKG_DESC@
+ Version: @FLANN_VERSION@
+-Requires: @PKG_EXTERNAL_DEPS@
+-Libs: -L${libdir} @LZ4_STATIC_LDFLAGS@ -lflann -lflann_cpp
++Requires: liblz4
++Libs: -L${libdir} -lflann -lflann_cpp
+ Cflags: -I${includedir}
+ 
