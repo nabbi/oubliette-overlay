@@ -10,7 +10,11 @@ command_user="llama-cpp:llama-cpp"
 directory="/var/lib/llama-cpp"
 output_log="/var/log/llama-server.log"
 error_log="/var/log/llama-server.log"
+# give up after 5 crashes in a minute; delay * max has to stay under the
+# period (supervise-daemon defaults: 10 in 12s), or it respawns forever
 respawn_delay=3
+respawn_max=5
+respawn_period=60
 
 : "${LLAMA_ARG_HOST:=127.0.0.1}"
 : "${LLAMA_ARG_PORT:=8080}"
