@@ -8,7 +8,7 @@ PYTHON_COMPAT=( python3_{12..15} )
 inherit cmake flag-o-matic python-any-r1 systemd
 
 # the ggml release vendored in ggml/ of this llama.cpp release
-GGML_PV=1.2.0
+GGML_PV=1.3.0
 TINY_LLAMAS_COMMIT="99dd1a73db5a37100bd4ae633f4cfce6560e1567"
 
 DESCRIPTION="LLM inference in C/C++: llama-server, llama-cli and GGUF tools"
@@ -18,11 +18,11 @@ if [[ ${PV} == *9999* ]]; then
 	inherit git-r3
 	EGIT_REPO_URI="https://github.com/ggml-org/llama.cpp.git"
 	# web UI of a recent nightly; the live tree may expect a newer one
-	LLAMA_BUILD=12977
+	LLAMA_BUILD=13368
 else
 	# from https://github.com/ggml-org/llama.cpp/releases/download/v${PV}/nightly-tag.txt
-	LLAMA_BUILD=12977
-	LLAMA_BUILD_COMMIT=1579b02
+	LLAMA_BUILD=13368
+	LLAMA_BUILD_COMMIT=d05926e
 	SRC_URI="https://github.com/ggml-org/llama.cpp/archive/refs/tags/v${PV}.tar.gz
 		-> ${P}.tar.gz"
 	S="${WORKDIR}/llama.cpp-${PV}"

@@ -47,9 +47,9 @@ Differences from ::gentoo's ebuild:
 
 Started from GURU's ebuild. Differences:
 
-- The release's prebuilt web UI goes to `ui/apps/chat/dist`, where 1.1.1 looks
-  for it. No downloads at build time: no UI fetch from Hugging Face, no
-  llama-connect.
+- The release's prebuilt web UI goes to `ui/apps/chat/dist`, where 1.1.1
+  and 1.2.0 look for it. No downloads at build time: no UI fetch from
+  Hugging Face, no llama-connect.
 - `LLAMA_BUILD_NUMBER` and `LLAMA_BUILD_COMMIT` are set, so `--version` reports
   the release build; `-DBUILD_NUMBER` is shadowed by `build-info.cmake`.
 - 9999 dies in `src_prepare` when master vendors a newer ggml than the one
