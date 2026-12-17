@@ -10,11 +10,11 @@ Why the packages are here (`scripts/package-metrics -v` lists them):
 <!-- package-metrics -->
 | | packages |
 |---|--:|
-| not in ::gentoo | 102 |
-| newer than ::gentoo | 10 |
-| fixes on top of ::gentoo | 16 |
+| not in ::gentoo | 103 |
+| newer than ::gentoo | 12 |
+| fixes on top of ::gentoo | 14 |
 | acct-group / acct-user | 20 |
-| **total** (188 ebuilds) | **148** |
+| **total** (189 ebuilds) | **149** |
 <!-- /package-metrics -->
 
 Related repositories:

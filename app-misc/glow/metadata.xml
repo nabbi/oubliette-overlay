@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>nic@boet.cc</email>
+	</maintainer>
+	<longdescription>
+		Terminal markdown reader: renders a file, stdin or a URL with
+		glamour, or browses the markdown files under a directory in a TUI.
+		The Go deps tarball comes from the gentoo-golang-dist mirror.
+	</longdescription>
+	<upstream>
+		<remote-id type="github">charmbracelet/glow</remote-id>
+		<bugs-to>https://github.com/charmbracelet/glow/issues</bugs-to>
+	</upstream>
+</pkgmetadata>
