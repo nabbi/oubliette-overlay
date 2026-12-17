@@ -80,8 +80,8 @@ Remove that file for any other series.
 | 1.36 live | `=www-misc/zoneminder-1.36.9999::oubliette **` |
 
 Live ebuilds build the branch head on every rebuild. A snapshot pins one master
-commit (`1.39.60_pre20261212`). To hold a host at a snapshot, name it in full:
-`~www-misc/zoneminder-1.39.60_pre20261212::oubliette **`.
+commit (`1.39.62_pre20261216`). To hold a host at a snapshot, name it in full:
+`~www-misc/zoneminder-1.39.62_pre20261216::oubliette **`.
 
 Database migrations only go forward. Back up the database before moving to a
 newer series; going back means restoring that backup.
