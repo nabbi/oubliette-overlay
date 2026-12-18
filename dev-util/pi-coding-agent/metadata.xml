@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>nic@boet.cc</email>
+		<name>nic</name>
+	</maintainer>
+	<longdescription>
+		pi, the terminal coding agent from @earendil-works/pi-coding-agent on
+		npm, installed unpatched as /usr/bin/pi. It talks to the model
+		providers directly and is extended in TypeScript (extensions, skills,
+		prompts) loaded from ~/.pi/agent or PI_CODING_AGENT_DIR. Its npm
+		dependencies come prebuilt from a tarball in oubliette-distfiles
+		(scripts/npm-dist-deps), since Portage's sandbox has no network.
+	</longdescription>
+	<upstream>
+		<remote-id type="github">earendil-works/pi</remote-id>
+		<changelog>https://github.com/earendil-works/pi/blob/main/packages/coding-agent/CHANGELOG.md</changelog>
+	</upstream>
+</pkgmetadata>
