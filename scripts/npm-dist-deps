@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Build the node_modules tarball an npm ebuild fetches from oubliette-distfiles
+# (Portage's sandbox has no network, so npm can't resolve anything at build time).
+#
+#   scripts/npm-dist-deps <category>/<package> <npm-name> <version>
+#   scripts/npm-dist-deps dev-util/pi-coding-agent @earendil-works/pi-coding-agent 1.10.0
+#
+# Writes <distfiles>/<category>/<package>/<package>-<version>-deps.tar.xz, where
+# <distfiles> is $OUBLIETTE_DISTFILES or ../oubliette-distfiles. The tarball
+# holds <package>-<version>-deps/{node_modules,package-lock.json}: the package's
+# production dependencies, as npm installs them inside the unpacked registry
+# tarball, with no install scripts run. The ebuild fetches the package itself
+# from the registry and this tarball beside it.
+#
+# The tar is reproducible (sorted, fixed mtime and owner), but npm resolves
+# floating transitive ranges at the time it runs: package-lock.json in the
+# tarball records what it picked. Commit the tarball in oubliette-distfiles,
+# then pin that commit as the ebuild's DISTFILES_COMMIT.
+
+set -euo pipefail
+
+usage() {
+	echo "usage: ${0##*/} <category>/<package> <npm-name> <version>" >&2
+	exit 2
+}
+
+[[ $# -eq 3 ]] || usage
+atom=$1 npm_name=$2 version=$3
+[[ ${atom} == */* ]] || usage
+
+repo=$(cd "$(dirname "$0")/.." && pwd)
+distfiles=${OUBLIETTE_DISTFILES:-${repo}/../oubliette-distfiles}
+[[ -d ${distfiles}/.git ]] || { echo "no oubliette-distfiles checkout at ${distfiles}" >&2; exit 1; }
+
+pn=${atom#*/}
+top="${pn}-${version}-deps"
+out="${distfiles}/${atom}/${top}.tar.xz"
+
+# ~/.cache, not /tmp: /tmp may be noexec, and npm runs nothing here anyway
+work=$(mktemp -d "${XDG_CACHE_HOME:-${HOME}/.cache}/npm-dist-deps.XXXXXX")
+trap 'rm -rf "${work}"' EXIT
+
+tgz=$(cd "${work}" && npm pack --silent "${npm_name}@${version}")
+mkdir "${work}/${top}"
+tar -xzf "${work}/${tgz}" -C "${work}/${top}" --strip-components=1
+
+# a private cache and no user .npmrc, so only the public registry is used
+(cd "${work}/${top}" && npm install \
+	--omit=dev --ignore-scripts --no-audit --no-fund --no-bin-links \
+	--cache "${work}/cache" --userconfig /dev/null \
+	--registry https://registry.npmjs.org/)
+
+rm -f "${work}/${top}/node_modules/.package-lock.json"
+mkdir -p "$(dirname "${out}")"
+tar -C "${work}" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+	-cf - "${top}/node_modules" "${top}/package-lock.json" | xz -T0 -9e > "${out}"
+
+echo "${out}"
+echo "$(grep -c '"node_modules/' "${work}/${top}/package-lock.json") packages," \
+	"$(du -h "${out}" | cut -f1)"
