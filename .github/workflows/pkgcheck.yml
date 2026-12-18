@@ -25,12 +25,16 @@ jobs:
     # with GentooCI plus the checks repoman used to treat as fatal (file.size,
     # metadata.*, dependency.badindev, inherit.missing, ...). Keep it on one
     # line: the comma list must stay a single argument.
+    # x32 is dropped from the profiles: Gentoo masks nodejs there (and its
+    # reverse deps, in a profile an overlay can't add to), so any keyworded
+    # package that needs nodejs is NonsolvableDepsInDev on x32 alone.
     - name: Run pkgcheck
       if: always()
       uses: pkgcore/pkgcheck-action@v1
       with:
         args: >-
           --checks=-RedundantVersionCheck --keywords=-PotentialStable
+          --profiles=-default/linux/amd64/23.0/x32
           --exit GentooCI,NonsolvableDepsInDev,RequiredUseUnsatisfiableInStable,RequiredUseUnsatisfiableInDev,SizeViolation,TotalSizeViolation,ExecutableFile,PkgMissingMetadataXml,PkgBadlyFormedXml,PkgInvalidXml,PkgMetadataXmlInvalidPkgRef,PkgMetadataXmlInvalidCatRef,CatMissingMetadataXml,CatBadlyFormedXml,CatInvalidXml,UnknownKeywords,UnknownUseFlags,UnknownLicense,InvalidIdepend,MismatchedPN,EmptyPackageDir,CategoryIsNotDirectory,BannedEapi,BannedEapiCommand,BannedPhaseCall,DeadEclass,MissingInherits,ReadonlyVariable,BadHomepage,DuplicateFunctionDefinition,InvalidSandboxCall,DoublePrefixInPath
 
     # repoman's upstream.workaround has no pkgcheck equivalent. Advisory only,
