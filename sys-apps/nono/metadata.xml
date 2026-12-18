@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>nic@boet.cc</email>
+		<name>nic</name>
+	</maintainer>
+	<longdescription>
+		Runs a command, usually an AI coding agent, inside a sandbox built
+		from Landlock and seccomp: the filesystem is denied by default and
+		granted per path, network egress goes through nono's filtering
+		proxy, and credentials can be injected by the proxy so the agent
+		never holds them. Pre-1.0, and its profiles and flags still change
+		between releases: bumped by hand, never automatically.
+	</longdescription>
+	<upstream>
+		<remote-id type="github">nolabs-ai/nono</remote-id>
+		<bugs-to>https://github.com/nolabs-ai/nono/issues</bugs-to>
+		<changelog>https://github.com/nolabs-ai/nono/blob/main/CHANGELOG.md</changelog>
+	</upstream>
+</pkgmetadata>

@@ -1,0 +1,178 @@
+tool sandbox: resolve ELF dependencies from /etc/ld.so.conf too
+
+resolve_shared_library searches RPATH/RUNPATH, the interpreter's directory
+and a fixed list of FHS directories, but not the directories of
+/etc/ld.so.conf, which the dynamic loader uses through ld.so.cache. Gentoo
+keeps libgcc_s.so.1 and libstdc++.so.6 only under
+/usr/lib/gcc/<chost>/<version> (from ld.so.conf.d/05gcc-<chost>.conf), so
+every C++ or Rust binary failed with "failed to resolve ELF dependency
+'libgcc_s.so.1'", nono's own test binary included
+(parse_elf_matches_the_whole_file_parse).
+
+Search the ld.so.conf directories, following include lines, after the
+interpreter's directory and before the FHS defaults.
+
+Not yet upstream.
+
+--- a/crates/nono-cli/src/tool-sandbox/platform/linux.rs
++++ b/crates/nono-cli/src/tool-sandbox/platform/linux.rs
+@@ -5968,8 +5968,9 @@
+ 
+ /// Resolves the `NEEDED` soname `name` to a file, searching in order:
+ /// `search_dirs` (the referencing object's own `DT_RPATH`/`DT_RUNPATH`),
+-/// then `interpreter_dir` (see [`interpreter_dir_of`]), then the standard
+-/// FHS default directories.
++/// then `interpreter_dir` (see [`interpreter_dir_of`]), then the directories
++/// of `/etc/ld.so.conf` (see [`ld_so_conf_dirs`]), then the standard FHS
++/// default directories.
+ fn resolve_shared_library(
+     name: &str,
+     search_dirs: &[String],
+@@ -6001,7 +6002,12 @@
+     ];
+     let search_dir_paths = search_dirs.iter().map(|dir| Path::new(dir.as_str()));
+     let default_paths = defaults.iter().copied().map(Path::new);
+-    for dir in search_dir_paths.chain(interpreter_dir).chain(default_paths) {
++    let ld_so_conf_paths = ld_so_conf_dirs().iter().map(PathBuf::as_path);
++    for dir in search_dir_paths
++        .chain(interpreter_dir)
++        .chain(ld_so_conf_paths)
++        .chain(default_paths)
++    {
+         let candidate = dir.join(name);
+         if candidate.is_file() {
+             let resolved = cached_canonicalize(&candidate)?;
+@@ -6017,6 +6023,88 @@
+     )))
+ }
+ 
++/// The library directories listed in `/etc/ld.so.conf` and the files it
++/// includes, in file order. The dynamic loader searches them (through
++/// `ld.so.cache`) before its built-in defaults, and some distributions keep
++/// libraries only there: Gentoo installs `libgcc_s.so.1` and `libstdc++.so.6`
++/// under `/usr/lib/gcc/<chost>/<version>`, listed in
++/// `/etc/ld.so.conf.d/05gcc-<chost>.conf`. Read once per process.
++fn ld_so_conf_dirs() -> &'static [PathBuf] {
++    static DIRS: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
++    DIRS.get_or_init(|| {
++        let mut dirs = Vec::new();
++        read_ld_so_conf(Path::new("/etc/ld.so.conf"), &mut dirs, &mut HashSet::new());
++        dirs
++    })
++}
++
++/// Appends the directories of one ld.so.conf-format file to `dirs`, following
++/// `include` lines. Unreadable files are skipped, as ldconfig skips them;
++/// `seen` stops include cycles.
++fn read_ld_so_conf(file: &Path, dirs: &mut Vec<PathBuf>, seen: &mut HashSet<PathBuf>) {
++    if !seen.insert(file.to_path_buf()) {
++        return;
++    }
++    let Ok(content) = fs::read_to_string(file) else {
++        return;
++    };
++    let base = file.parent().unwrap_or(Path::new("/"));
++    for line in content.lines() {
++        let line = line.split('#').next().unwrap_or_default().trim();
++        if let Some(patterns) = line
++            .strip_prefix("include")
++            .filter(|rest| rest.starts_with(char::is_whitespace))
++        {
++            for pattern in patterns.split_whitespace() {
++                for included in expand_ld_so_conf_include(base, pattern) {
++                    read_ld_so_conf(&included, dirs, seen);
++                }
++            }
++            continue;
++        }
++        for dir in line
++            .split(|c: char| c == ':' || c == ',' || c.is_whitespace())
++            .filter(|dir| dir.starts_with('/'))
++        {
++            let dir = PathBuf::from(dir);
++            if !dirs.contains(&dir) {
++                dirs.push(dir);
++            }
++        }
++    }
++}
++
++/// Expands an `include` pattern of ld.so.conf, relative to the including
++/// file's directory. Only a `*` in the file name is supported, which is what
++/// distributions use (`ld.so.conf.d/*.conf`); matches are sorted by name.
++fn expand_ld_so_conf_include(base: &Path, pattern: &str) -> Vec<PathBuf> {
++    let pattern = base.join(pattern);
++    let (Some(dir), Some(name)) = (
++        pattern.parent(),
++        pattern.file_name().and_then(OsStr::to_str),
++    ) else {
++        return Vec::new();
++    };
++    let Some((prefix, suffix)) = name.split_once('*') else {
++        return vec![pattern.clone()];
++    };
++    let Ok(entries) = fs::read_dir(dir) else {
++        return Vec::new();
++    };
++    let mut files: Vec<PathBuf> = entries
++        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
++        .filter(|path| {
++            path.file_name().and_then(OsStr::to_str).is_some_and(|file| {
++                file.len() >= prefix.len() + suffix.len()
++                    && file.starts_with(prefix)
++                    && file.ends_with(suffix)
++            })
++        })
++        .collect();
++    files.sort();
++    files
++}
++
+ fn vaddr_to_offset(vaddr: u64, loads: &[LoadSegment]) -> Option<usize> {
+     loads.iter().find_map(|load| {
+         let end = load.vaddr.checked_add(load.filesz)?;
+@@ -8629,4 +8717,44 @@
+         );
+         Ok(())
+     }
++
++    #[test]
++    fn read_ld_so_conf_follows_includes_in_order() -> Result<()> {
++        fn write(path: &Path, content: &str) -> Result<()> {
++            fs::write(path, content).map_err(|source| NonoError::ConfigWrite {
++                path: path.to_path_buf(),
++                source,
++            })
++        }
++
++        let tmp = test_tempdir()?;
++        let conf_d = tmp.path().join("ld.so.conf.d");
++        create_dir(&conf_d)?;
++        write(
++            &tmp.path().join("ld.so.conf"),
++            "# comment\ninclude ld.so.conf.d/*.conf\n/usr/lib64 /opt/lib:/opt/lib2\n",
++        )?;
++        write(
++            &conf_d.join("05gcc.conf"),
++            "/usr/lib/gcc/x86_64-pc-linux-gnu/16\n",
++        )?;
++        write(&conf_d.join("10llvm.conf"), "/usr/lib/llvm/22/lib64 # llvm\n")?;
++        write(&conf_d.join("ignored.txt"), "/nowhere\n")?;
++
++        let mut dirs = Vec::new();
++        read_ld_so_conf(&tmp.path().join("ld.so.conf"), &mut dirs, &mut HashSet::new());
++
++        let expected: Vec<PathBuf> = [
++            "/usr/lib/gcc/x86_64-pc-linux-gnu/16",
++            "/usr/lib/llvm/22/lib64",
++            "/usr/lib64",
++            "/opt/lib",
++            "/opt/lib2",
++        ]
++        .iter()
++        .map(PathBuf::from)
++        .collect();
++        assert_eq!(dirs, expected);
++        Ok(())
++    }
+ }
