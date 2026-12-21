@@ -60,9 +60,19 @@ src_install() {
 	distutils-r1_src_install
 
 	local vsdir="$(python_get_sitedir)/vapoursynth"
-	# mpv's vf_vapoursynth dlopen()s libvsscript.so by soname, and pkg-config
-	# needs the .pc on its default path; R7x+ keeps both inside site-packages.
-	dosym -r "${vsdir}/libvsscript.so" "/usr/$(get_libdir)/libvsscript.so"
+	# R7x+ keeps everything inside site-packages. libvsscript.so finds Python
+	# from its own location, so a symlink to it fails at runtime ("Python
+	# executable and library path couldn't be determined"): point mpv's
+	# dlopen() at the real file through VSSCRIPT_PATH instead.
+	newenvd - 50vapoursynth <<-EOT
+		VSSCRIPT_PATH="${vsdir}/libvsscript.so"
+	EOT
 	dosym -r "${vsdir}/pkgconfig/vapoursynth.pc" "/usr/$(get_libdir)/pkgconfig/vapoursynth.pc"
 	dosym -r "${vsdir}/vspipe" /usr/bin/vspipe
+}
+
+pkg_postinst() {
+	elog "VSSCRIPT_PATH comes from /etc/env.d/50vapoursynth: run"
+	elog "  env-update && source /etc/profile"
+	elog "or log in again before using mpv --vf=vapoursynth."
 }
