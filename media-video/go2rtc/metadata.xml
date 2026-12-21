@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>nic@boet.cc</email>
+	</maintainer>
+
+	<longdescription>
+		go2rtc takes streams from IP cameras (RTSP, RTMP, HTTP, ONVIF,
+		HomeKit, Reolink, Tapo, and others), USB cameras and ffmpeg or exec
+		sources, and serves them over RTSP, WebRTC, MSE, HLS, MJPEG and
+		HomeKit with low latency, transcoding through ffmpeg only when a
+		client needs another codec. Frigate and Home Assistant use it.
+		The Go dependencies come from a vendor tarball in
+		oubliette-distfiles, made by the overlay's scripts/go-dist-vendor.
+	</longdescription>
+
+	<use>
+		<flag name="ffmpeg">Pull in <pkg>media-video/ffmpeg</pkg> for the ffmpeg: sources and transcoding (H.264 with libx264, Opus)</flag>
+	</use>
+
+	<upstream>
+		<remote-id type="github">AlexxIT/go2rtc</remote-id>
+		<bugs-to>https://github.com/AlexxIT/go2rtc/issues</bugs-to>
+		<doc>https://go2rtc.org</doc>
+	</upstream>
+</pkgmetadata>

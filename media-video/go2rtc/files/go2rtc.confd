@@ -1,0 +1,13 @@
+# Copyright 2026 Gentoo Authors
+# Distributed under the terms of the GNU General Public License v2
+
+# /etc/conf.d/go2rtc
+
+# Configuration file. The web UI's config editor writes to it.
+#GO2RTC_CONFIG="/etc/go2rtc/go2rtc.yaml"
+
+# Log file, go2rtc logs to stdout.
+#GO2RTC_LOG="/var/log/go2rtc/go2rtc.log"
+
+# Extra command line options, see go2rtc --help.
+#GO2RTC_OPTS=""

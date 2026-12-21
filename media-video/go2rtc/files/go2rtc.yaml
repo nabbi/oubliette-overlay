@@ -1,0 +1,20 @@
+# go2rtc configuration: https://go2rtc.org/internal/app/
+#
+# The web UI's config editor saves to this file, so it is group-writable
+# by go2rtc.
+#
+# The API and web UI listen on localhost only. Whoever reaches them can
+# add exec: streams, which run commands as the go2rtc user: before opening
+# them up, set api username/password (or tls_listen), and consider
+# exec allow_paths.
+
+api:
+  listen: "127.0.0.1:1984"
+
+rtsp:
+  listen: ":8554"
+
+webrtc:
+  listen: ":8555"
+
+streams: {}

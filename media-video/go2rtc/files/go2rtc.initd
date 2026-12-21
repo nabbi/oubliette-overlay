@@ -1,0 +1,27 @@
+#!/sbin/openrc-run
+# Copyright 2026 Gentoo Authors
+# Distributed under the terms of the GNU General Public License v2
+
+description="Camera streaming server for RTSP, WebRTC, HomeKit and more"
+
+: "${GO2RTC_CONFIG:=/etc/go2rtc/go2rtc.yaml}"
+: "${GO2RTC_LOG:=/var/log/go2rtc/go2rtc.log}"
+
+command="/usr/bin/go2rtc"
+command_args="-config ${GO2RTC_CONFIG} ${GO2RTC_OPTS}"
+command_user="go2rtc:go2rtc"
+directory="/var/lib/go2rtc"
+supervisor="supervise-daemon"
+output_log="${GO2RTC_LOG}"
+error_log="${GO2RTC_LOG}"
+respawn_delay=10
+required_files="${GO2RTC_CONFIG}"
+
+depend() {
+	need localmount
+	use logger net dns
+}
+
+start_pre() {
+	checkpath -d -m 0750 -o go2rtc:go2rtc "$(dirname "${GO2RTC_LOG}")"
+}
