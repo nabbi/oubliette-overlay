@@ -4,14 +4,17 @@
 
 description="Camera streaming server for RTSP, WebRTC, HomeKit and more"
 
+: "${GO2RTC_STREAMS:=/var/lib/go2rtc/go2rtc.yaml}"
 : "${GO2RTC_CONFIG:=/etc/go2rtc/go2rtc.yaml}"
+: "${GO2RTC_CREDENTIALS:=/etc/go2rtc/credentials}"
 : "${GO2RTC_LOG:=/var/log/go2rtc/go2rtc.log}"
 
 command="/usr/bin/go2rtc"
-command_args="-config ${GO2RTC_CONFIG} ${GO2RTC_OPTS}"
+command_args="-c ${GO2RTC_STREAMS} -c ${GO2RTC_CONFIG} ${GO2RTC_OPTS}"
 command_user="go2rtc:go2rtc"
 directory="/var/lib/go2rtc"
 supervisor="supervise-daemon"
+supervise_daemon_args="--env CREDENTIALS_DIRECTORY=${GO2RTC_CREDENTIALS}"
 output_log="${GO2RTC_LOG}"
 error_log="${GO2RTC_LOG}"
 respawn_delay=10
@@ -23,5 +26,13 @@ depend() {
 }
 
 start_pre() {
+	# without it, the config's password is the literal ${GO2RTC_API_PASSWORD}
+	if grep -q 'GO2RTC_API_PASSWORD' "${GO2RTC_CONFIG}" \
+		&& [ ! -s "${GO2RTC_CREDENTIALS}/GO2RTC_API_PASSWORD" ]; then
+		eerror "${GO2RTC_CREDENTIALS}/GO2RTC_API_PASSWORD is missing or empty:"
+		eerror "run emerge --config media-video/go2rtc"
+		return 1
+	fi
+	checkpath -d -m 0750 -o go2rtc:go2rtc /var/lib/go2rtc
 	checkpath -d -m 0750 -o go2rtc:go2rtc "$(dirname "${GO2RTC_LOG}")"
 }

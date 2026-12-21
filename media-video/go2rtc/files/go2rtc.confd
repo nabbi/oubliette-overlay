@@ -3,8 +3,15 @@
 
 # /etc/conf.d/go2rtc
 
-# Configuration file. The web UI's config editor writes to it.
+# Streams, rewritten by go2rtc when streams are added through the API.
+#GO2RTC_STREAMS="/var/lib/go2rtc/go2rtc.yaml"
+
+# Permanent settings, read last, so they win over the streams file.
 #GO2RTC_CONFIG="/etc/go2rtc/go2rtc.yaml"
+
+# Directory of the files that ${NAME} in the config reads, such as
+# GO2RTC_API_PASSWORD.
+#GO2RTC_CREDENTIALS="/etc/go2rtc/credentials"
 
 # Log file, go2rtc logs to stdout.
 #GO2RTC_LOG="/var/log/go2rtc/go2rtc.log"

@@ -1,20 +1,46 @@
-# go2rtc configuration: https://go2rtc.org/internal/app/
+# go2rtc permanent settings: https://go2rtc.org/internal/app/
 #
-# The web UI's config editor saves to this file, so it is group-writable
-# by go2rtc.
+# go2rtc is started with two config files:
+#   -c /var/lib/go2rtc/go2rtc.yaml   streams; go2rtc rewrites it when streams
+#                                    are added through the API (ZoneMinder's
+#                                    zmc does this)
+#   -c /etc/go2rtc/go2rtc.yaml       this file, read-only to go2rtc; it is
+#                                    read last and its settings win
 #
-# The API and web UI listen on localhost only. Whoever reaches them can
-# add exec: streams, which run commands as the go2rtc user: before opening
-# them up, set api username/password (or tls_listen), and consider
-# exec allow_paths.
+# Locked down by default, as ZoneMinder PR #9123 documents. Whoever can use
+# the full API can run commands as the go2rtc user (POST /api/config with an
+# exec: stream, then /api/restart), and loopback is exempt from the password
+# unless local_auth is on.
 
 api:
   listen: "127.0.0.1:1984"
+  username: "go2rtc"
+  # From /etc/go2rtc/credentials/GO2RTC_API_PASSWORD, made on install;
+  # emerge --config media-video/go2rtc makes a new one. The services pass
+  # it in through CREDENTIALS_DIRECTORY.
+  password: "${GO2RTC_API_PASSWORD}"
+  # ask for the password on loopback too
+  local_auth: true
+  # Only what a live view and ZoneMinder use. This leaves out the web UI
+  # (/, /api/config) and /api/restart; adding /api/config back lets anyone
+  # with the password run commands as go2rtc.
+  allow_paths:
+    - /api
+    - /api/streams
+    - /api/ws
+    - /api/webrtc
+    - /api/frame.jpeg
 
+# go2rtc's RTSP server has no password of its own: loopback only. Set
+# rtsp username/password before opening it up.
 rtsp:
-  listen: ":8554"
+  listen: "127.0.0.1:8554"
 
+# WebRTC media, reached by the viewers
 webrtc:
   listen: ":8555"
 
-streams: {}
+# exec: and ffmpeg: sources may only run ffmpeg
+exec:
+  allow_paths:
+    - ffmpeg

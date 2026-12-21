@@ -4,17 +4,21 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
-ExecStart=/usr/bin/go2rtc -config /etc/go2rtc/go2rtc.yaml
+# The streams file first (go2rtc rewrites it), the permanent settings last.
+ExecStart=/usr/bin/go2rtc -c /var/lib/go2rtc/go2rtc.yaml -c /etc/go2rtc/go2rtc.yaml
+# ${GO2RTC_API_PASSWORD} in the config; emerge --config media-video/go2rtc
+LoadCredential=GO2RTC_API_PASSWORD:/etc/go2rtc/credentials/GO2RTC_API_PASSWORD
 User=go2rtc
 Group=go2rtc
 WorkingDirectory=/var/lib/go2rtc
+StateDirectory=go2rtc
+StateDirectoryMode=0750
 Restart=on-failure
 RestartSec=10
 NoNewPrivileges=true
 PrivateTmp=true
-ProtectSystem=full
+ProtectSystem=strict
 ProtectHome=true
-StateDirectory=go2rtc
 
 [Install]
 WantedBy=multi-user.target

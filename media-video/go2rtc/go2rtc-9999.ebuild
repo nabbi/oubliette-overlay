@@ -73,29 +73,64 @@ src_install() {
 	dobin ${PN}
 	einstalldocs
 
-	# the web UI's config editor saves to it
+	# Permanent settings, read-only to go2rtc; the streams it rewrites go to
+	# /var/lib/go2rtc/go2rtc.yaml, its home
 	insinto /etc/${PN}
 	doins "${FILESDIR}"/${PN}.yaml
-	fowners -R root:${PN} /etc/${PN}
+	fowners root:${PN} /etc/${PN} /etc/${PN}/${PN}.yaml
 	fperms 0750 /etc/${PN}
-	fperms 0660 /etc/${PN}/${PN}.yaml
+	fperms 0640 /etc/${PN}/${PN}.yaml
+	# GO2RTC_API_PASSWORD, made by pkg_postinst or pkg_config
+	keepdir /etc/${PN}/credentials
+	fowners root:${PN} /etc/${PN}/credentials
+	fperms 0750 /etc/${PN}/credentials
 
 	newinitd "${FILESDIR}"/${PN}.initd ${PN}
 	newconfd "${FILESDIR}"/${PN}.confd ${PN}
 	systemd_dounit "${FILESDIR}"/${PN}.service
 }
 
+# Write a new API password: alphanumeric, as ZoneMinder's ZM_GO2RTC_PATH
+# carries it in a URL
+_go2rtc_new_password() {
+	local f="${EROOT}"/etc/${PN}/credentials/GO2RTC_API_PASSWORD pw
+	pw=$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32)
+	[[ ${#pw} -eq 32 ]] || die "could not make a password"
+	( umask 0027 && printf '%s\n' "${pw}" > "${f}" ) || die
+	chown root:${PN} "${f}" || die
+	chmod 0640 "${f}" || die
+}
+
 pkg_postinst() {
-	if [[ -z ${REPLACING_VERSIONS} ]] ; then
-		elog "Add your streams to /etc/${PN}/${PN}.yaml, or in the web UI at"
-		elog "http://127.0.0.1:1984/ once the service runs. The API listens on"
-		elog "localhost only: anyone who can reach it can run commands as the"
-		elog "${PN} user through exec: streams. Set api username/password before"
-		elog "binding it to other addresses."
-		if use ffmpeg ; then
-			elog
-			elog "H.265 transcoding needs media-video/ffmpeg[x265], VAAPI hardware"
-			elog "transcoding media-video/ffmpeg[vaapi]."
-		fi
+	local f="${EROOT}"/etc/${PN}/credentials/GO2RTC_API_PASSWORD
+	if [[ ! -s ${f} ]]; then
+		_go2rtc_new_password
+		elog "Made the API password in ${f}."
 	fi
+
+	if [[ -z ${REPLACING_VERSIONS} ]]; then
+		elog "The API listens on 127.0.0.1:1984 and asks for user go2rtc and the"
+		elog "password above, on loopback too (local_auth). Only the paths a live view"
+		elog "and ZoneMinder use are open: not the web UI, /api/config or /api/restart,"
+		elog "as whoever can write the config can run commands as ${PN}. RTSP is on"
+		elog "loopback, as it has no password. See /etc/${PN}/${PN}.yaml to change this."
+		elog "Add streams through the API, or in /var/lib/${PN}/${PN}.yaml."
+	fi
+
+	local v
+	for v in ${REPLACING_VERSIONS}; do
+		if ver_test ${v} -lt 1.11.0-r1; then
+			ewarn "go2rtc now reads its streams from /var/lib/${PN}/${PN}.yaml and keeps"
+			ewarn "/etc/${PN}/${PN}.yaml, locked down, for its settings. Move any streams"
+			ewarn "you had in /etc/${PN}/${PN}.yaml there (owned by ${PN})."
+			break
+		fi
+	done
+}
+
+pkg_config() {
+	_go2rtc_new_password
+	einfo "New API password in ${EROOT}/etc/${PN}/credentials/GO2RTC_API_PASSWORD."
+	einfo "Restart ${PN}, and update the password where it is used, such as"
+	einfo "ZoneMinder's ZM_GO2RTC_PATH (http://go2rtc:<password>@...)."
 }
