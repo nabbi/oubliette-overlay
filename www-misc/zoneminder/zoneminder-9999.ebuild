@@ -545,12 +545,17 @@ pkg_postinst() {
 	fi
 
 	if use go2rtc; then
-		elog "USE=go2rtc: start the go2rtc service (media-video/go2rtc), set"
-		elog "ZM_GO2RTC_PATH in Options > System and enable Go2RTC on each monitor."
-		elog "go2rtc has no per-stream permissions; serve it through the web server as in"
-		elog "https://zoneminder.readthedocs.io/en/latest/installationguide/go2rtc.html"
-		elog "and bind its rtsp listener to 127.0.0.1 in /etc/go2rtc/go2rtc.yaml: it has no"
-		elog "password and serves every registered stream."
+		elog "USE=go2rtc: start the go2rtc service (media-video/go2rtc) and enable Go2RTC"
+		elog "on each monitor. media-video/go2rtc ships the locked-down config of upstream"
+		elog "PR #9123: API on loopback with a password (local_auth), allow_paths, exec"
+		elog "limited to ffmpeg, RTSP on loopback. go2rtc has no per-stream permissions:"
+		elog "serve /go2rtc/api/ws through the web server behind ZoneMinder's go2rtc_auth"
+		elog "check, the rest of /go2rtc/ to this host only, as in PR #9123's"
+		elog "docs/installationguide/go2rtc.rst (the guide on readthedocs predates it):"
+		elog "  https://github.com/ZoneMinder/zoneminder/pull/9123"
+		elog "ZM_GO2RTC_PATH in Options > System is the address browsers use, with go2rtc's"
+		elog "user and password for zmc: https://go2rtc:<password>@<zm host>/go2rtc/api"
+		elog "The password is in /etc/go2rtc/credentials/GO2RTC_API_PASSWORD."
 	fi
 
 	if use apiv2-php || use apiv3; then
