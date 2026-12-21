@@ -20,7 +20,7 @@ Why the packages are here (`scripts/package-metrics -v` lists them):
 Related repositories:
 
 * [oubliette-patches](https://github.com/nabbi/oubliette-patches) — supplemental patches used by some ebuilds.
-* [oubliette-distfiles](https://github.com/nabbi/oubliette-distfiles) — patches an ebuild downloads only when a USE flag asks for them.
+* [oubliette-distfiles](https://github.com/nabbi/oubliette-distfiles) — files ebuilds download from a pinned commit: patches a USE flag asks for, and dependency tarballs (npm, Go vendor, Rust crates). `scripts/go-dist-vendor <category>/<package> <owner/repo> <tag>` writes a Go package's vendor tarball there; Go packages with a golang-dist fork get theirs from the fork instead (`scripts/golang-dist-deps`).
 * [oubliette-overlay-dev](https://github.com/nabbi/oubliette-overlay-dev) — experimental development sandbox.
 
 ## Install

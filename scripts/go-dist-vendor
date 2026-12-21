@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Write the Go vendor tarball of an upstream tag into oubliette-distfiles,
+# for a Go package that has no golang-dist fork (see scripts/golang-dist-deps).
+#
+#   scripts/go-dist-vendor <category>/<package> <owner/repo> <tag>
+#   scripts/go-dist-vendor media-video/go2rtc AlexxIT/go2rtc v1.11.0
+#
+# It fetches the GitHub archive of the tag, runs go mod vendor in it and packs
+# vendor/ as <package>-<version>/vendor, so it unpacks into the ebuild's ${S}:
+#
+#   <distfiles>/<category>/<package>/<package>-<version>-vendor.tar.xz
+#
+# The tarball is reproducible: same tag and Go, same bytes. Commit it in the
+# distfiles repo (not done here), then pin that commit in the ebuild's
+# SRC_URI and run pkgdev manifest.
+#
+# Distfiles checkout: OUBLIETTE_DISTFILES, else ../oubliette-distfiles.
+
+set -euo pipefail
+
+usage() {
+	echo "usage: ${0##*/} <category>/<package> <owner/repo> <tag>" >&2
+	exit 2
+}
+
+[[ $# -eq 3 ]] || usage
+cp=$1 repo=$2 tag=$3
+[[ ${cp} == */* && ${repo} == */* && -n ${tag} ]] || usage
+
+top=$(cd "$(dirname "$0")/.." && pwd)
+distfiles=${OUBLIETTE_DISTFILES:-${top}/../oubliette-distfiles}
+[[ -d ${distfiles}/.git ]] || { echo "no distfiles checkout at ${distfiles}" >&2; exit 1; }
+distfiles=$(cd "${distfiles}" && pwd)
+
+pn=${cp#*/}
+pv=${tag#v}
+out="${distfiles}/${cp}/${pn}-${pv}-vendor.tar.xz"
+
+work=$(mktemp -d)
+trap 'chmod -R u+w "${work}" 2>/dev/null; rm -rf "${work}"' EXIT
+
+mkdir "${work}/src"
+curl -fsSL "https://github.com/${repo}/archive/refs/tags/${tag}.tar.gz" \
+	| tar -xz -C "${work}/src" --strip-components=1
+
+[[ -f ${work}/src/go.mod ]] || { echo "${repo} ${tag} has no go.mod at its top" >&2; exit 1; }
+[[ -e ${work}/src/vendor ]] && { echo "${repo} ${tag} already vendors" >&2; exit 1; }
+
+(
+	cd "${work}/src"
+	GOMODCACHE="${work}/go-mod" GOFLAGS=-modcacherw GOTOOLCHAIN=local \
+		go mod vendor
+)
+
+mkdir -p "${out%/*}"
+tar -C "${work}/src" -cJf "${out}" \
+	--sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+	--transform "s|^vendor|${pn}-${pv}/vendor|" \
+	vendor
+
+echo "${out}"
+echo "modules: $(grep -c '^# ' "${work}/src/vendor/modules.txt"), size: $(numfmt --to=iec "$(stat -c %s "${out}")")"
+echo "licenses:"
+find "${work}/src/vendor" -iname 'LICENSE*' -o -iname 'COPYING*' \
+	| sed "s|^${work}/src/vendor/||" | sort
