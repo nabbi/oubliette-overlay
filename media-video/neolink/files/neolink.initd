@@ -14,7 +14,11 @@ command_user="neolink:neolink"
 supervisor="supervise-daemon"
 output_log="${NEOLINK_LOG}"
 error_log="${NEOLINK_LOG}"
+# give up after 5 crashes in 2 minutes; delay * max has to stay under the
+# period (supervise-daemon defaults: 10 in 12s), or it respawns forever
 respawn_delay=10
+respawn_max=5
+respawn_period=120
 required_files="${NEOLINK_CONFIG}"
 
 depend() {
