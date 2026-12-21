@@ -12,6 +12,7 @@ snapshots, and 1.36.
 | `apiv3` | Adds [`www-misc/zm-api`](../zm-api/README.md), the Rust API v3, next to API v2 |
 | `audiomotion` (default) | Installs [audioMotion-analyzer](https://github.com/hvianna/audioMotion-analyzer) (AGPL-3+, not shipped by upstream) for the audio visualization on the Watch, Montage and Event pages. Master only |
 | `apache2` (default) / `nginx` | Web server |
+| `go2rtc` | Pulls in [`media-video/go2rtc`](../../media-video/go2rtc) for WebRTC and MSE live view (`ZM_GO2RTC_PATH`, Go2RTC on each monitor); see upstream's [go2rtc page](https://zoneminder.readthedocs.io/en/latest/installationguide/go2rtc.html) for the web server setup. Master and snapshots from `1.39.62_pre20261219` |
 | `mariadb` | MariaDB Connector/C and DBD::MariaDB (master only) |
 | `neolink` | `neolink://` Source Paths for Baichuan-only Reolink cameras: pulls in [`media-video/neolink`](../../media-video/neolink), which master runs per monitor since upstream 11bab2166 (`1.39.59_pre20261207` patches the support in). Master only |
 
@@ -80,8 +81,8 @@ Remove that file for any other series.
 | 1.36 live | `=www-misc/zoneminder-1.36.9999::oubliette **` |
 
 Live ebuilds build the branch head on every rebuild. A snapshot pins one master
-commit (`1.39.62_pre20261216`). To hold a host at a snapshot, name it in full:
-`~www-misc/zoneminder-1.39.62_pre20261216::oubliette **`.
+commit (`1.39.62_pre20261219`). To hold a host at a snapshot, name it in full:
+`~www-misc/zoneminder-1.39.62_pre20261219::oubliette **`.
 
 Database migrations only go forward. Back up the database before moving to a
 newer series; going back means restoring that backup.

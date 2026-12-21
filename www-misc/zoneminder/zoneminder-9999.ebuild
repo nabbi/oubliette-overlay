@@ -194,6 +194,12 @@ if [[ ${PV} == 9999 || ${MY_PV_MM} == 1.39 ]]; then
 	IUSE+=" neolink"
 	RDEPEND+=" neolink? ( >=media-video/neolink-0.6.3_p20261204 )"
 fi
+# USE=go2rtc: WebRTC and MSE live view through go2rtc (Go2RTCEnabled per
+# monitor, ZM_GO2RTC_PATH in Options > System), built in since 1.37.67. zmc
+# registers each monitor's streams through go2rtc's API, which rewrites its
+# config file; media-video/go2rtc's is writable by its service user.
+IUSE+=" go2rtc"
+RDEPEND+=" go2rtc? ( media-video/go2rtc )"
 # USE=audiomotion (master only): the audio visualization on the Watch,
 # Montage, Event and Monitor pages is drawn by audioMotion-analyzer, which
 # upstream leaves out because it is AGPL-3.0-or-later
@@ -536,6 +542,15 @@ pkg_postinst() {
 		elog "/etc/zm/conf.d turns it off). 'zmupdate.pl -f' adds ZM_NEOLINK_PORT to Options"
 		elog "if you want to change the port. The neolink service of media-video/neolink is"
 		elog "not needed for this."
+	fi
+
+	if use go2rtc; then
+		elog "USE=go2rtc: start the go2rtc service (media-video/go2rtc), set"
+		elog "ZM_GO2RTC_PATH in Options > System and enable Go2RTC on each monitor."
+		elog "go2rtc has no per-stream permissions; serve it through the web server as in"
+		elog "https://zoneminder.readthedocs.io/en/latest/installationguide/go2rtc.html"
+		elog "and bind its rtsp listener to 127.0.0.1 in /etc/go2rtc/go2rtc.yaml: it has no"
+		elog "password and serves every registered stream."
 	fi
 
 	if use apiv2-php || use apiv3; then

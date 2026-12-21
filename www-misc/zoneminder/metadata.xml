@@ -27,6 +27,7 @@
 		<flag name="gcrypt">Link <pkg>dev-libs/libgcrypt</pkg> for RTSP authentication (1.36 only; 1.38 and later do not use it, so the flag only adds the dependency)</flag>
 		<flag name="mqtt">Enable MQTT event publishing via <pkg>app-misc/mosquitto</pkg> (1.38 and later)</flag>
 		<flag name="apache2">Use <pkg>www-servers/apache</pkg> as web server (and its user:group); exclusive with nginx</flag>
+		<flag name="go2rtc">Pull in <pkg>media-video/go2rtc</pkg> for WebRTC and MSE live view (Go2RTCEnabled per monitor, ZM_GO2RTC_PATH in Options &gt; System) (9999 and the snapshots from 1.39.62_pre20261219 on)</flag>
 		<flag name="neolink">Pull in <pkg>media-video/neolink</pkg> for neolink:// Source Paths, for Reolink cameras that only speak Baichuan (TCP 9000, no RTSP or ONVIF): ZoneMinder runs one neolink per such monitor on loopback and reads its RTSP stream. Master has the support built in since upstream 11bab2166; the 1.39.59_pre20261207 snapshot patches it in (9999 and the 1.39 snapshots only)</flag>
 		<flag name="nginx">Use <pkg>www-servers/nginx</pkg> with fcgiwrap and spawn-fcgi as web server (and its user:group); exclusive with apache2</flag>
 		<flag name="vlc">Enable using <pkg>media-video/vlc</pkg> for streaming from cameras</flag>
