@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>nic@boet.cc</email>
+	</maintainer>
+	<use>
+		<flag name="nginx">ZoneMinder runs under <pkg>www-servers/nginx</pkg>; exclusive with apache2</flag>
+	</use>
+	<upstream>
+		<bugs-to>https://github.com/ZoneMinder/zmeventnotificationNg/issues</bugs-to>
+		<remote-id type="github">ZoneMinder/zmeventnotificationNg</remote-id>
+	</upstream>
+</pkgmetadata>
