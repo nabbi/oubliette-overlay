@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>nic@boet.cc</email>
+	</maintainer>
+	<use>
+		<flag name="ml">Local object detection with <pkg>media-libs/opencv</pkg></flag>
+		<flag name="serve">Detection server (pyzm.serve) that keeps the model loaded</flag>
+	</use>
+	<upstream>
+		<bugs-to>https://github.com/ZoneMinder/pyzmNg/issues</bugs-to>
+		<remote-id type="github">ZoneMinder/pyzmNg</remote-id>
+		<remote-id type="pypi">pyzm</remote-id>
+	</upstream>
+</pkgmetadata>

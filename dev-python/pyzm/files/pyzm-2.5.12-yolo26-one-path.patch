@@ -1,0 +1,185 @@
+fix(ml): cut YOLO26's end-to-end tail off on every OpenCV
+
+YOLO26 ends in a step that picks the 300 best boxes. OpenCV 4.x runs it
+wrong, so pyzm read an inner layer by name there, and guessed from low
+confidences when to do so. On OpenCV 5 an empty frame set off that guess,
+the layer name does not exist, and every later frame failed.
+
+Load the model without that step instead and pick the boxes from the
+candidates, as for YOLO11. It needs no guess and is the same on 4.x and 5.x.
+
+
+diff --git a/pyzm/ml/backends/yolo_onnx.py b/pyzm/ml/backends/yolo_onnx.py
+index 0ef5e64..3a6ac9b 100644
+--- a/pyzm/ml/backends/yolo_onnx.py
++++ b/pyzm/ml/backends/yolo_onnx.py
+@@ -99,8 +99,9 @@ class YoloOnnx(YoloBase):
+             weights,
+             diff_time,
+         )
+-        self._setup_gpu(cv2_ver)
++        # Reading the metadata can replace the net, so the GPU comes last.
+         self.populate_class_labels()
++        self._setup_gpu(cv2_ver)
+ 
+     def populate_class_labels(self) -> None:
+         onnx_classes = self._load_onnx_metadata()
+@@ -183,47 +184,29 @@ class YoloOnnx(YoloBase):
+                         out_shape,
+                     )
+ 
+-                for i, node in enumerate(model.graph.node):
+-                    if (
+-                        node.op_type == "Transpose"
+-                        and i + 1 < len(model.graph.node)
+-                        and model.graph.node[i + 1].op_type == "Split"
+-                    ):
+-                        self.pre_nms_layer = "onnx_node!" + node.name
+-                        break
+-
+-                # OpenCV 4.x runs the YOLO26 TopK tail wrong: junk confidences,
+-                # and on some frames a crash ("axis is 300").  The pre-NMS
+-                # layer is correct, so read it instead.  OpenCV 5 is fine.
+-                # Refs #95, ZoneMinder/zmeventnotificationNg#74
+-                if self.is_native_e2e and self.pre_nms_layer and _cv2_version() < (5, 0, 0):
+-                    self.is_native_e2e = False
+-                    logger.debug(
+-                        "%s: OpenCV %s mis-runs the native end-to-end output, "
+-                        "reading pre-NMS layer %s instead",
+-                        self.name,
+-                        ".".join(map(str, _cv2_version())),
+-                        self.pre_nms_layer,
+-                    )
+-                elif self.is_native_e2e:
+-                    if self.pre_nms_layer:
+-                        logger.debug(
+-                            "%s: Pre-NMS fallback layer: %s",
++                pre_nms = next(
++                    (
++                        node
++                        for node, after in zip(model.graph.node, model.graph.node[1:])
++                        if node.op_type == "Transpose"
++                        and after.op_type == "Split"
++                        and node.output[0] in after.input
++                    ),
++                    None,
++                )
++                if pre_nms is None:
++                    if not self.is_native_e2e:
++                        logger.error(
++                            "%s: End2end ONNX detected but could not find pre-NMS layer",
+                             self.name,
+-                            self.pre_nms_layer,
+                         )
+-                elif self.pre_nms_layer:
+-                    logger.debug(
+-                        "%s: End2end ONNX detected, will read pre-NMS layer: %s",
+-                        self.name,
+-                        self.pre_nms_layer,
+-                    )
+-                else:
+-                    logger.error(
+-                        "%s: End2end ONNX detected but could not find pre-NMS layer",
+-                        self.name,
+-                    )
+-                    self.is_end2end = False
++                        self.is_end2end = False
++                elif self._cut_e2e_tail(model, pre_nms.output[0]):
++                    self.is_native_e2e = False
++                elif _cv2_version() < (5, 0, 0):
++                    # Same data, read by name.  OpenCV 5 has no such names.
++                    self.is_native_e2e = False
++                    self.pre_nms_layer = "onnx_node!" + pre_nms.name
+ 
+             if "names" in meta:
+                 names_dict = _ast.literal_eval(meta["names"])
+@@ -236,6 +219,33 @@ class YoloOnnx(YoloBase):
+             logger.debug("%s: failed to load ONNX metadata: %s", self.name, e)
+         return None
+ 
++    def _cut_e2e_tail(self, model, pre_nms_output: str) -> bool:
++        """Reload the net so that it ends before the end-to-end (top-300) tail.
++
++        The tail only sorts: it picks the 300 best of the candidate boxes, which
++        :meth:`_forward_and_parse` can do from the candidates themselves.
++        OpenCV 4.x runs it wrong (junk confidences, or a crash "axis is 300"),
++        and OpenCV 5 has no CUDA code for it, which puts the whole model on the
++        CPU.  Refs #95, ZoneMinder/zmeventnotificationNg#74
++        """
++        import cv2
++        import numpy as np
++        from onnx.shape_inference import infer_shapes
++        from onnx.utils import Extractor
++
++        try:
++            inputs = [i.name for i in model.graph.input]
++            # The extractor needs the tensor's type, which not every export records.
++            cut = Extractor(infer_shapes(model)).extract_model(inputs, [pre_nms_output])
++            self.net = cv2.dnn.readNetFromONNX(np.frombuffer(cut.SerializeToString(), np.uint8))
++        except Exception as e:
++            logger.warning(
++                "%s: could not cut the end-to-end tail off the model: %s", self.name, e
++            )
++            return False
++        logger.debug("%s: end-to-end tail cut off at %s", self.name, pre_nms_output)
++        return True
++
+     # -- blob / letterbox -----------------------------------------------------
+ 
+     def _letterbox(self, image: "np.ndarray") -> "np.ndarray":
+@@ -349,7 +359,7 @@ class YoloOnnx(YoloBase):
+         """Parse native end-to-end output (YOLO26-style).
+ 
+         Output shape is (N, 6) with columns [x1, y1, x2, y2, conf, class_id].
+-        Falls back to pre-NMS layer if OpenCV produces garbled output.
++        Only used when the tail that makes this output could not be cut off.
+         """
+         import numpy as np
+ 
+@@ -362,41 +372,15 @@ class YoloOnnx(YoloBase):
+ 
+         logger.debug("%s: Native e2e output shape=%s", self.name, output.shape)
+ 
++        # OpenCV 4.x can repeat one junk confidence over all 300 rows.
+         confs = output[:, 4]
+-
+-        # Garbled case 1: all confidences near-zero
+-        if confs.max() < 0.01:
+-            logger.debug(
+-                "%s: Native e2e confidences near-zero (max=%.6f), "
+-                "falling back to pre-NMS layer",
+-                self.name,
+-                confs.max(),
+-            )
+-            if self.pre_nms_layer:
+-                self.is_native_e2e = False
+-                return self._forward_and_parse(blob, 0, 0, conf_threshold)
+-            logger.error("%s: No pre-NMS fallback available", self.name)
+-            return [], [], []
+-
+-        # Garbled case 2: many detections with identical confidence
+         nonzero = confs[confs > 0.001]
+-        if len(nonzero) > 10:
+-            unique_count = len(np.unique(np.round(nonzero, 4)))
+-            if unique_count < max(3, len(nonzero) * 0.1):
+-                logger.debug(
+-                    "%s: Native e2e output looks garbled (%d unique conf values "
+-                    "across %d detections), falling back to pre-NMS layer",
+-                    self.name,
+-                    unique_count,
+-                    len(nonzero),
+-                )
+-                if self.pre_nms_layer:
+-                    self.is_native_e2e = False
+-                    return self._forward_and_parse(blob, 0, 0, conf_threshold)
+-                logger.error("%s: No pre-NMS fallback available", self.name)
++        if _cv2_version() < (5, 0, 0) and len(nonzero) > 10:
++            if len(np.unique(np.round(nonzero, 4))) < max(3, len(nonzero) * 0.1):
++                logger.error("%s: Native e2e output is garbled, ignoring it", self.name)
+                 return [], [], []
+ 
+-        mask = output[:, 4] >= conf_threshold
++        mask = confs >= conf_threshold
+         filtered = output[mask]
+ 
+         if len(filtered) == 0:
