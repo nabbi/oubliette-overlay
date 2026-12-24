@@ -7,9 +7,10 @@ of the layers, and pyzm went on reporting gpu.
 Look at where the layers ran after a detection. If none is on CUDA, report
 cpu and say why, or raise if CPU fallback is disabled.
 
+pyzmNg branch fix/gpu-report, commit d64564ad1. No issue or PR yet.
 
 diff --git a/pyzm/ml/backends/yolo.py b/pyzm/ml/backends/yolo.py
-index 3cdfb58..c83635c 100644
+index 3cdfb58..151e84f 100644
 --- a/pyzm/ml/backends/yolo.py
 +++ b/pyzm/ml/backends/yolo.py
 @@ -39,13 +39,15 @@ class _GpuState:
@@ -17,19 +18,29 @@ index 3cdfb58..c83635c 100644
      """
  
 -    __slots__ = ("processor", "retry_at", "delay")
-+    __slots__ = ("processor", "retry_at", "delay", "confirmed")
++    __slots__ = ("processor", "retry_at", "delay", "cpu_reason")
  
      def __init__(self, processor: str, delay: int) -> None:
          self.processor = processor
          # monotonic deadline after which the GPU is worth retrying;
          # None = not degraded, or degraded with no retry scheduled.
          self.retry_at: float | None = None
-+        # OpenCV 5: a forward pass was seen to use the GPU
-+        self.confirmed = False
++        # OpenCV 5: why it ran the model on the CPU, once it was seen to
++        self.cpu_reason: str | None = None
          self.delay = delay
  
  
-@@ -158,6 +160,8 @@ class YoloBase(PortalockerMixin, MLBackend):
+@@ -132,6 +134,9 @@ class YoloBase(PortalockerMixin, MLBackend):
+         if self.net is None:
+             self.load()
+ 
++        if self._gpu.cpu_reason and not self._config.allow_cpu_fallback:
++            raise RuntimeError(f"{self.name}: {self._gpu.cpu_reason}")
++
+         Height, Width = image.shape[:2]
+         logger.debug(
+             "%s: detect extracted image dimensions as: %dw x %dh",
+@@ -158,6 +163,8 @@ class YoloBase(PortalockerMixin, MLBackend):
                  class_ids, confidences, boxes = self._forward_and_parse(
                      blob, Width, Height, conf_threshold
                  )
@@ -38,7 +49,7 @@ index 3cdfb58..c83635c 100644
                  if self.processor == "gpu":
                      # A healthy run clears the escalating retry backoff, so the
                      # next transient fault is retried after the base delay.
-@@ -284,6 +288,40 @@ class YoloBase(PortalockerMixin, MLBackend):
+@@ -284,6 +291,45 @@ class YoloBase(PortalockerMixin, MLBackend):
              wait,
          )
  
@@ -48,34 +59,160 @@ index 3cdfb58..c83635c 100644
 +        OpenCV 4.x raises if it cannot.  OpenCV 5 runs the whole model on the
 +        CPU instead, if it has no CUDA or if one layer has no CUDA code.  Then
 +        no layer has the CUDA target.  Even on the GPU some do not have it:
-+        convolutions never do.
++        convolutions never do, as OpenCV's CUDALegacyExec sets it and they have
++        their own class.  Checked with OpenCV 5.1.0 and 5.x of 2026-12.
++
++        An engine that lists no layers, such as OpenCV's ONNX Runtime one, does
++        not show it, so there this trusts the configuration.
 +        """
-+        if self._gpu.confirmed or _cv2_version() < (5, 0, 0):
++        if _cv2_version() < (5, 0, 0):
 +            return True
 +
 +        import cv2
 +
 +        names = self.net.getLayerNames()
-+        self._gpu.confirmed = not names or any(
++        return not names or any(
 +            self.net.getLayer(self.net.getLayerId(name)).preferableTarget
 +            == cv2.dnn.DNN_TARGET_CUDA
 +            for name in names
 +        )
-+        return self._gpu.confirmed
 +
 +    def _report_cpu(self) -> None:
 +        """OpenCV ran the model on the CPU.  It would do so again: no GPU retry."""
 +        import cv2
 +
-+        reason = (
-+            f"OpenCV {cv2.__version__} ran the model on the CPU, because it has no CUDA "
-+            "or no CUDA code for one of the layers (OPENCV_LOG_LEVEL=INFO names it)"
-+        )
++        if cv2.dnn.getAvailableTargets(cv2.dnn.DNN_BACKEND_CUDA):
++            why = "it cannot run one of the layers with CUDA (OPENCV_LOG_LEVEL=INFO names it)"
++        else:
++            why = "it has no CUDA support or found no CUDA device"
++        reason = f"OpenCV {cv2.__version__} ran the model on the CPU (no layer reports the CUDA target): {why}"
++        self._gpu.cpu_reason = reason
++        self.processor = "cpu"
 +        if not self._config.allow_cpu_fallback:
 +            raise RuntimeError(f"{self.name}: {reason}")
 +        logger.error("%s: %s", self.name, reason)
-+        self.processor = "cpu"
 +
      def _maybe_restore_gpu(self) -> None:
          """Put the net back on CUDA once the fallback backoff has elapsed."""
          if self._gpu.retry_at is None or _time.monotonic() < self._gpu.retry_at:
+diff --git a/pyzm/models/config.py b/pyzm/models/config.py
+index 74fe29e..6b4d89e 100644
+--- a/pyzm/models/config.py
++++ b/pyzm/models/config.py
+@@ -181,10 +181,11 @@ class ModelConfig(BaseModel):
+ 
+     # GPU fallback policy (OpenCV DNN backends).
+     # A CUDA failure normally degrades the model to CPU so the request is still
+-    # answered. allow_cpu_fallback=False raises instead, for deployments that
+-    # would rather fail than answer slowly and silently. gpu_retry_seconds is
+-    # how long to stay on CPU before probing the GPU again -- the wait doubles
+-    # after each further failure, and 0 makes the fallback permanent.
++    # answered. allow_cpu_fallback=False raises instead, also when OpenCV does
++    # not use the GPU, for deployments that would rather fail than answer slowly
++    # and silently. gpu_retry_seconds is how long to stay on CPU before probing
++    # the GPU again -- the wait doubles after each further failure, and 0 makes
++    # the fallback permanent.
+     allow_cpu_fallback: bool = True
+     gpu_retry_seconds: int = 60
+ 
+@@ -599,9 +600,9 @@ class ServerConfig(BaseModel):
+         default=True,
+         description=(
+             "When False, a model asked to run on the GPU raises instead of "
+-            "degrading to CPU after a CUDA failure. A gateway that has quietly "
+-            "become a CPU gateway is invisible to its callers; failing the "
+-            "request instead is not."
++            "degrading to CPU after a CUDA failure, or when OpenCV does not "
++            "use the GPU. A gateway that has quietly become a CPU gateway is "
++            "invisible to its callers; failing the request instead is not."
+         ),
+     )
+     gpu_retry_seconds: int | None = Field(
+diff --git a/pyzm/serve/__main__.py b/pyzm/serve/__main__.py
+index 3cc36e8..a49c543 100644
+--- a/pyzm/serve/__main__.py
++++ b/pyzm/serve/__main__.py
+@@ -32,8 +32,8 @@ def main() -> None:
+         dest="allow_cpu_fallback",
+         action="store_false",
+         help=(
+-            "Fail a request instead of silently degrading to CPU when GPU "
+-            "inference errors. Without this, a GPU model that hits a CUDA "
++            "Fail a request instead of silently degrading to CPU when the GPU "
++            "fails or OpenCV does not use it. Without this, a GPU model that hits a CUDA "
+             "error keeps answering -- several times slower."
+         ),
+     )
+diff --git a/tests/test_ml/test_gpu_fallback.py b/tests/test_ml/test_gpu_fallback.py
+index 7c9e8f8..5589b71 100644
+--- a/tests/test_ml/test_gpu_fallback.py
++++ b/tests/test_ml/test_gpu_fallback.py
+@@ -44,6 +44,12 @@ class _ScriptedYolo(YoloBase):
+         super().__init__(config)
+         self._results = list(results)
+         self.net = MagicMock()
++        self.net.getLayerNames.return_value = ["conv", "relu"]
++        self.net.getLayerId.side_effect = lambda name: name
++        self.layer_targets = {"conv": cv2.dnn.DNN_TARGET_CPU, "relu": cv2.dnn.DNN_TARGET_CUDA}
++        self.net.getLayer.side_effect = lambda name: MagicMock(
++            preferableTarget=self.layer_targets[name]
++        )
+         self.classes = ["person"]
+         # processor in effect at each forward call, in order
+         self.forward_processors: list[str] = []
+@@ -233,3 +239,55 @@ class TestLockFollowsFallback:
+             b.detect(IMAGE)
+             assert b.forward_processors[-1] == "gpu"
+             assert b._lock_name.endswith("_gpu_lock")
++
++
++class TestOpenCV5RunsTheModelOnTheCpu:
++    """OpenCV 5 runs the whole model on the CPU if it has no CUDA, or no CUDA
++    code for one layer.  It raises nothing; only the layers' targets show it.
++    """
++
++    @staticmethod
++    def _yolo(monkeypatch, cv2_ver, on_gpu, **cfg):
++        monkeypatch.setattr("pyzm.ml.backends.yolo._cv2_version", lambda: cv2_ver)
++        yolo = _make([DETECTION, DETECTION], **cfg)
++        if not on_gpu:
++            yolo.layer_targets["relu"] = cv2.dnn.DNN_TARGET_CPU
++        return yolo
++
++    @pytest.mark.parametrize(
++        "targets, why", [([], "no CUDA support"), ([cv2.dnn.DNN_TARGET_CUDA], "one of the layers")]
++    )
++    def test_reports_cpu_and_says_why_once(self, monkeypatch, caplog, targets, why):
++        monkeypatch.setattr(cv2.dnn, "getAvailableTargets", lambda _backend: targets)
++        yolo = self._yolo(monkeypatch, (5, 1, 0), on_gpu=False)
++
++        for _ in range(2):
++            assert [d.label for d in yolo.detect(IMAGE)] == ["person"]
++
++        assert yolo.processor == "cpu"
++        assert yolo.requested_processor == "gpu"
++        assert yolo._gpu.retry_at is None
++        assert caplog.text.count("ran the model on the CPU") == 1
++        assert why in caplog.text
++
++    def test_fails_every_request_when_cpu_fallback_is_disabled(self, monkeypatch):
++        yolo = self._yolo(monkeypatch, (5, 1, 0), on_gpu=False, allow_cpu_fallback=False)
++
++        for _ in range(2):
++            with pytest.raises(RuntimeError, match="ran the model on the CPU"):
++                yolo.detect(IMAGE)
++        assert yolo.processor == "cpu", "/models must not claim the GPU"
++        assert len(yolo.forward_processors) == 1, "the second request must not run the model"
++
++    def test_keeps_gpu_when_opencv_lists_no_layers(self, monkeypatch):
++        """OpenCV's ONNX Runtime engine lists none."""
++        yolo = self._yolo(monkeypatch, (5, 1, 0), on_gpu=False)
++        yolo.net.getLayerNames.return_value = []
++        yolo.detect(IMAGE)
++        assert yolo.processor == "gpu"
++
++    @pytest.mark.parametrize("cv2_ver, on_gpu", [((5, 1, 0), True), ((4, 14, 0), False)])
++    def test_keeps_gpu(self, monkeypatch, cv2_ver, on_gpu):
++        yolo = self._yolo(monkeypatch, cv2_ver, on_gpu)
++        yolo.detect(IMAGE)
++        assert yolo.processor == "gpu"

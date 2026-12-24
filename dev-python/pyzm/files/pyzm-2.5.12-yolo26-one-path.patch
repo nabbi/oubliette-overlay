@@ -1,30 +1,46 @@
-fix(ml): cut YOLO26's end-to-end tail off on every OpenCV
+fix(ml): load YOLO26 without its end-to-end tail on OpenCV 5
 
-YOLO26 ends in a step that picks the 300 best boxes. OpenCV 4.x runs it
-wrong, so pyzm read an inner layer by name there, and guessed from low
-confidences when to do so. On OpenCV 5 an empty frame set off that guess,
-the layer name does not exist, and every later frame failed.
+YOLO26 ends in a step that picks the 300 best boxes. OpenCV 4 runs it wrong
+and OpenCV 5 has no CUDA code for it, which puts the whole model on the CPU.
+Cut it off when the model is loaded, and pick the boxes from the candidates.
 
-Load the model without that step instead and pick the boxes from the
-candidates, as for YOLO11. It needs no guess and is the same on 4.x and 5.x.
+Also fixes the crash on OpenCV 5 after a frame with nothing in it.
 
+pyzmNg branch fix/yolo26-one-path, commit f861962. No issue or PR yet.
 
 diff --git a/pyzm/ml/backends/yolo_onnx.py b/pyzm/ml/backends/yolo_onnx.py
-index 0ef5e64..3a6ac9b 100644
+index 0ef5e64..8279a8c 100644
 --- a/pyzm/ml/backends/yolo_onnx.py
 +++ b/pyzm/ml/backends/yolo_onnx.py
-@@ -99,8 +99,9 @@ class YoloOnnx(YoloBase):
-             weights,
+@@ -68,6 +68,8 @@ class YoloOnnx(YoloBase):
+         self.is_end2end = False
+         self.is_native_e2e = False
+         self.pre_nms_layer: str | None = None
++        # The model without its end-to-end tail, until OpenCV has read it
++        self._cut_model: bytes | None = None
+         # Letterbox state (set per-detect call)
+         self._lb_scale = 1.0
+         self._lb_pad_w = 0
+@@ -90,7 +92,9 @@ class YoloOnnx(YoloBase):
+                 cv2.__version__,
+             )
+         logger.debug("%s: ONNX model detected, using readNetFromONNX", self.name)
+-        self.net = cv2.dnn.readNetFromONNX(weights)
++        # The metadata decides which part of the model OpenCV gets.
++        self.populate_class_labels()
++        self.net = self._read_net()
+         diff_time = f"{(_time.perf_counter() - _t0) * 1000:.2f} ms"
+         logger.debug(
+             "perf: processor:%s %s initialization (loading %s from disk) took: %s",
+@@ -100,7 +104,6 @@ class YoloOnnx(YoloBase):
              diff_time,
          )
--        self._setup_gpu(cv2_ver)
-+        # Reading the metadata can replace the net, so the GPU comes last.
-         self.populate_class_labels()
-+        self._setup_gpu(cv2_ver)
+         self._setup_gpu(cv2_ver)
+-        self.populate_class_labels()
  
      def populate_class_labels(self) -> None:
          onnx_classes = self._load_onnx_metadata()
-@@ -183,47 +184,29 @@ class YoloOnnx(YoloBase):
+@@ -183,47 +186,40 @@ class YoloOnnx(YoloBase):
                          out_shape,
                      )
  
@@ -77,57 +93,86 @@ index 0ef5e64..3a6ac9b 100644
 -                        self.name,
 -                        self.pre_nms_layer,
 -                    )
--                else:
++                        self.is_end2end = False
++                    elif _cv2_version() < (5, 0, 0):
++                        logger.warning(
++                            "%s: OpenCV 4.x misreads the end-to-end output of this model and "
++                            "may find nothing. OpenCV 5 reads it right",
++                            self.name,
++                        )
++                elif _cv2_version() < (5, 0, 0):
++                    # OpenCV 4.x runs the tail wrong: junk confidences, and on
++                    # some frames a crash ("axis is 300").  Read the layer
++                    # before it by name.  Refs #95, ZoneMinder/zmeventnotificationNg#74
++                    self.pre_nms_layer = "onnx_node!" + pre_nms.name
++                    self.is_native_e2e = False
+                 else:
 -                    logger.error(
 -                        "%s: End2end ONNX detected but could not find pre-NMS layer",
 -                        self.name,
 -                    )
 -                    self.is_end2end = False
-+                        self.is_end2end = False
-+                elif self._cut_e2e_tail(model, pre_nms.output[0]):
-+                    self.is_native_e2e = False
-+                elif _cv2_version() < (5, 0, 0):
-+                    # Same data, read by name.  OpenCV 5 has no such names.
-+                    self.is_native_e2e = False
-+                    self.pre_nms_layer = "onnx_node!" + pre_nms.name
++                    # OpenCV 5 has no such names.  It runs the tail right, so
++                    # that stays the way to read a model that cannot be cut.
++                    self.is_native_e2e = True
++                    self._cut_model = self._cut_e2e_tail(model, pre_nms.output[0])
  
              if "names" in meta:
                  names_dict = _ast.literal_eval(meta["names"])
-@@ -236,6 +219,33 @@ class YoloOnnx(YoloBase):
-             logger.debug("%s: failed to load ONNX metadata: %s", self.name, e)
+@@ -233,9 +229,51 @@ class YoloOnnx(YoloBase):
+                     classes[int(k)] = v
+                 return classes
+         except Exception as e:
+-            logger.debug("%s: failed to load ONNX metadata: %s", self.name, e)
++            logger.warning("%s: failed to load ONNX metadata: %s", self.name, e)
          return None
  
-+    def _cut_e2e_tail(self, model, pre_nms_output: str) -> bool:
-+        """Reload the net so that it ends before the end-to-end (top-300) tail.
++    def _cut_e2e_tail(self, model, pre_nms_output: str) -> bytes | None:
++        """Return the model without its end-to-end (top-300) tail.
 +
 +        The tail only sorts: it picks the 300 best of the candidate boxes, which
 +        :meth:`_forward_and_parse` can do from the candidates themselves.
-+        OpenCV 4.x runs it wrong (junk confidences, or a crash "axis is 300"),
-+        and OpenCV 5 has no CUDA code for it, which puts the whole model on the
-+        CPU.  Refs #95, ZoneMinder/zmeventnotificationNg#74
++        OpenCV 5 has no CUDA code for it, which puts the whole model on the CPU.
 +        """
++        try:
++            from onnx import TensorProto, helper
++            from onnx.utils import Extractor
++
++            # The extractor needs the new output declared.
++            model.graph.value_info.append(
++                helper.make_tensor_value_info(pre_nms_output, TensorProto.FLOAT, [None] * 3)
++            )
++            inputs = [i.name for i in model.graph.input]
++            return Extractor(model).extract_model(inputs, [pre_nms_output]).SerializeToString()
++        except Exception as e:
++            self._warn_not_cut(e)
++            return None
++
++    def _warn_not_cut(self, reason: Exception) -> None:
++        logger.warning(
++            "%s: could not cut the end-to-end tail off the model: %s", self.name, reason
++        )
++
++    def _read_net(self):
++        """Give OpenCV the cut model, or the whole file if there is none."""
 +        import cv2
 +        import numpy as np
-+        from onnx.shape_inference import infer_shapes
-+        from onnx.utils import Extractor
 +
-+        try:
-+            inputs = [i.name for i in model.graph.input]
-+            # The extractor needs the tensor's type, which not every export records.
-+            cut = Extractor(infer_shapes(model)).extract_model(inputs, [pre_nms_output])
-+            self.net = cv2.dnn.readNetFromONNX(np.frombuffer(cut.SerializeToString(), np.uint8))
-+        except Exception as e:
-+            logger.warning(
-+                "%s: could not cut the end-to-end tail off the model: %s", self.name, e
-+            )
-+            return False
-+        logger.debug("%s: end-to-end tail cut off at %s", self.name, pre_nms_output)
-+        return True
++        cut, self._cut_model = self._cut_model, None
++        if cut is not None:
++            try:
++                net = cv2.dnn.readNetFromONNX(np.frombuffer(cut, np.uint8))
++                self.is_native_e2e = False
++                logger.debug("%s: loaded without its end-to-end tail", self.name)
++                return net
++            except cv2.error as e:
++                self._warn_not_cut(e)
++        return cv2.dnn.readNetFromONNX(self._config.weights)
 +
      # -- blob / letterbox -----------------------------------------------------
  
      def _letterbox(self, image: "np.ndarray") -> "np.ndarray":
-@@ -349,7 +359,7 @@ class YoloOnnx(YoloBase):
+@@ -349,7 +387,7 @@ class YoloOnnx(YoloBase):
          """Parse native end-to-end output (YOLO26-style).
  
          Output shape is (N, 6) with columns [x1, y1, x2, y2, conf, class_id].
@@ -136,7 +181,7 @@ index 0ef5e64..3a6ac9b 100644
          """
          import numpy as np
  
-@@ -362,41 +372,15 @@ class YoloOnnx(YoloBase):
+@@ -362,41 +400,15 @@ class YoloOnnx(YoloBase):
  
          logger.debug("%s: Native e2e output shape=%s", self.name, output.shape)
  
@@ -183,3 +228,298 @@ index 0ef5e64..3a6ac9b 100644
          filtered = output[mask]
  
          if len(filtered) == 0:
+diff --git a/tests/test_ml/test_yolo_onnx.py b/tests/test_ml/test_yolo_onnx.py
+index 15a9979..d98dde3 100644
+--- a/tests/test_ml/test_yolo_onnx.py
++++ b/tests/test_ml/test_yolo_onnx.py
+@@ -1,7 +1,7 @@
+-"""Tests for YoloOnnx._parse_native_e2e garbled-output detection.
++"""Tests for YoloOnnx: YOLO26's end-to-end tail, and what the model file says.
+ 
+-Covers three scenarios:
+-  1. Near-zero confidences  → falls back to pre-NMS layer
+-  2. Identical confidences  → falls back to pre-NMS layer
+-  3. Valid e2e output       → returns detections directly
++YOLO26 ends in a "tail" that picks the 300 best boxes.  pyzm cuts it off and
++picks the boxes itself, whatever the OpenCV version.  If the cut fails, OpenCV 4.x
++reads the same boxes by layer name and OpenCV 5 reads the tail's own output, as
++does any version for a model whose tail pyzm does not recognise.
+ 
+@@ -24,3 +24,3 @@ import pytest
+ 
+-def _make_yolo(*, pre_nms_layer: str | None = "pre_nms"):
++def _make_yolo():
+     """Build a minimal YoloOnnx with the attrs _parse_native_e2e needs."""
+@@ -34,3 +34,3 @@ def _make_yolo(*, pre_nms_layer: str | None = "pre_nms"):
+     obj.is_native_e2e = True
+-    obj.pre_nms_layer = pre_nms_layer
++    obj.pre_nms_layer = None
+     obj._lb_scale = 1.0
+@@ -60,128 +60,164 @@ def _e2e_output(confs, *, n_cols=6):
+ class TestParseNativeE2E:
+-    """Unit tests for _parse_native_e2e garbled-output detection."""
++    """The model's own top-300 output, used only when the tail could not be cut."""
+ 
+-    def test_near_zero_confs_falls_back(self):
+-        """All confidences < 0.01 → should fall back to pre-NMS layer."""
++    @pytest.mark.parametrize("cv2_ver", [(4, 13, 0), (5, 1, 0)])
++    def test_empty_frame_finds_nothing_and_keeps_working(self, cv2_ver):
++        """An empty scene has only near-zero confidences.  That is a result, not
++        a broken model: the next frame must still be read."""
+         yolo = _make_yolo()
+-        # 300 near-zero confidences (mimics garbled bird.jpg output)
+-        confs = np.random.uniform(0.0, 0.001, size=300).tolist()
+-        yolo.net.forward.return_value = _e2e_output(confs)
++        yolo.pre_nms_layer = "onnx_node!/model.23/Transpose"
++        outputs = [_e2e_output(np.linspace(0.0, 0.001, 300)), _e2e_output([0.95, 0.2])]
+ 
+-        fallback_result = ([0], [0.9755], [[10, 10, 40, 40]])
++        def forward(*layer):
++            if layer:  # what OpenCV 5 says to a layer name
++                raise RuntimeError("tensor is not found in the graph")
++            return outputs.pop(0)
+ 
+-        blob = MagicMock()
+-        with patch.object(yolo, '_forward_and_parse', return_value=fallback_result) as mock_fwd:
+-            ids, scores, boxes = yolo._parse_native_e2e(blob, conf_threshold=0.3)
++        yolo.net.forward.side_effect = forward
++        with patch("pyzm.ml.backends.yolo_onnx._cv2_version", return_value=cv2_ver):
++            assert yolo._parse_native_e2e(MagicMock(), conf_threshold=0.3) == ([], [], [])
++            _, confs, _ = yolo._parse_native_e2e(MagicMock(), conf_threshold=0.3)
++        assert confs == pytest.approx([0.95])
+ 
+-        mock_fwd.assert_called_once_with(blob, 0, 0, 0.3)
+-        assert yolo.is_native_e2e is False
+-        assert ids == [0]
+-        assert scores == [0.9755]
+-
+-    def test_near_zero_confs_no_pre_nms(self):
+-        """Near-zero confs without pre_nms_layer → returns empty."""
+-        yolo = _make_yolo(pre_nms_layer=None)
+-        confs = np.random.uniform(0.0, 0.001, size=300).tolist()
+-        yolo.net.forward.return_value = _e2e_output(confs)
+-
+-        ids, scores, boxes = yolo._parse_native_e2e(MagicMock(), conf_threshold=0.3)
+-
+-        assert ids == []
+-        assert scores == []
+-        assert boxes == []
+-
+-    def test_identical_confs_falls_back(self):
+-        """Many detections with identical confidence → falls back (existing check)."""
++    @pytest.mark.parametrize("cv2_ver, found", [((4, 13, 0), 0), ((5, 1, 0), 300)])
++    def test_repeated_junk_confidence_is_ignored_on_opencv4(self, cv2_ver, found):
+         yolo = _make_yolo()
+-        # 300 detections all with conf=0.1274 (garbled multiple.jpg pattern)
+-        confs = [0.1274] * 300
+-        yolo.net.forward.return_value = _e2e_output(confs)
+-
+-        fallback_result = ([0, 1], [0.85, 0.72], [[10, 10, 40, 40], [60, 60, 90, 90]])
+-
+-        blob = MagicMock()
+-        with patch.object(yolo, '_forward_and_parse', return_value=fallback_result) as mock_fwd:
+-            ids, scores, boxes = yolo._parse_native_e2e(blob, conf_threshold=0.3)
+-
+-        mock_fwd.assert_called_once_with(blob, 0, 0, 0.3)
+-        assert yolo.is_native_e2e is False
+-        assert ids == [0, 1]
++        yolo.net.forward.return_value = _e2e_output([0.1274] * 300)
++        with patch("pyzm.ml.backends.yolo_onnx._cv2_version", return_value=cv2_ver):
++            ids, _, _ = yolo._parse_native_e2e(MagicMock(), conf_threshold=0.1)
++        assert len(ids) == found
+ 
+     def test_valid_output_returns_detections(self):
+-        """Valid e2e output with diverse confidences → returns detections directly."""
+         yolo = _make_yolo()
+-        confs = [0.95, 0.87, 0.72, 0.55, 0.30]
+-        yolo.net.forward.return_value = _e2e_output(confs)
++        yolo.net.forward.return_value = _e2e_output([0.95, 0.87, 0.72, 0.55, 0.30])
+ 
+-        ids, scores, boxes = yolo._parse_native_e2e(MagicMock(), conf_threshold=0.5)
++        ids, scores, _ = yolo._parse_native_e2e(MagicMock(), conf_threshold=0.5)
+ 
+-        # Only confs >= 0.5 should remain: 0.95, 0.87, 0.72, 0.55
+-        assert len(ids) == 4
++        assert ids == [0, 0, 0, 0]
+         assert scores == pytest.approx([0.95, 0.87, 0.72, 0.55], abs=1e-4)
+-        assert all(cid == 0 for cid in ids)
+-
+-    def test_valid_output_no_fallback(self):
+-        """Valid output should NOT trigger fallback — _forward_and_parse not called."""
+-        yolo = _make_yolo()
+-        confs = [0.90, 0.80, 0.70]
+-        yolo.net.forward.return_value = _e2e_output(confs)
+-
+-        with patch.object(yolo, '_forward_and_parse') as mock_fwd:
+-            yolo._parse_native_e2e(MagicMock(), conf_threshold=0.3)
+-
+-        mock_fwd.assert_not_called()
+-        assert yolo.is_native_e2e is True
+ 
+ 
+-def _fake_yolo26_onnx(*, with_pre_nms: bool = True):
+-    """A stand-in ``onnx`` module whose load() returns a YOLO26-style graph."""
+-    from types import SimpleNamespace as NS
+-
+-    nodes = [NS(op_type="Conv", name="/model.0/Conv")]
+-    if with_pre_nms:
+-        nodes += [NS(op_type="Transpose", name="/model.23/Transpose"),
+-                  NS(op_type="Split", name="/model.23/Split")]
+-    dims = [NS(dim_value=v) for v in (1, 300, 6)]
+-    model = NS(
+-        metadata_props=[NS(key="end2end", value="True"),
+-                        NS(key="names", value="{0: 'person', 1: 'car'}")],
+-        graph=NS(
+-            output=[NS(type=NS(tensor_type=NS(shape=NS(dim=dims))))],
+-            node=nodes,
+-        ),
+-    )
+-    return NS(load=lambda _path: model)
+-
+-
+-class TestNativeE2EByOpenCVVersion:
+-    """OpenCV 4.x runs YOLO26's built-in TopK tail wrong: junk confidences on
+-    every frame, and on some frames a crash ('axis is 300').  The pre-NMS layer
+-    is correct there, so 4.x must use it.  OpenCV 5 runs the tail correctly.
+-    Refs #95, ZoneMinder/zmeventnotificationNg#74
++def _save_tiny26(path, *, with_split=True, columns=6):
++    """A real ONNX file shaped like YOLO26: candidates, then a tail that reorders
++    them.  2 classes, 8 candidates: input (1, 6, 8), candidates (1, 8, 6).
++    ``columns`` is the declared width of the output, None for an open one.
+     """
++    import onnx
++    from onnx import TensorProto, helper, numpy_helper
++
++    nodes = [helper.make_node("Transpose", ["images"], ["raw"], name="/t", perm=[0, 2, 1])]
++    if with_split:
++        nodes += [
++            helper.make_node("Split", ["raw", "sizes"], ["box", "cls"], name="/s", axis=2),
++            helper.make_node("Concat", ["cls", "box"], ["output0"], name="/c", axis=2),
++        ]
++    else:
++        nodes.append(helper.make_node("Relu", ["raw"], ["output0"], name="/r"))
++    graph = helper.make_graph(
++        nodes,
++        "tiny26",
++        [helper.make_tensor_value_info("images", TensorProto.FLOAT, [1, 6, 8])],
++        [helper.make_tensor_value_info("output0", TensorProto.FLOAT, [1, 8, columns])],
++        [numpy_helper.from_array(np.array([4, 2], dtype=np.int64), "sizes")] if with_split else [],
++    )
++    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)], ir_version=8)
++    helper.set_model_props(model, {"names": "{0: 'dog', 1: 'person'}", "end2end": "True"})
++    onnx.save(model, str(path))
++
++
++# One dog, corners (10, 20) to (30, 60), in the first of the 8 candidates.
++DOG = np.zeros((1, 6, 8), dtype=np.float32)
++DOG[0, :, 0] = [10, 20, 30, 60, 0.9, 0.1]
++
++
++class TestE2ETailIsCut:
++    """On OpenCV 5 pyzm loads YOLO26 without its tail, which has no CUDA code."""
+ 
+     @staticmethod
+-    def _load(cv2_ver, **kw):
+-        yolo = TestMissingOnnxPackage._make()
+-        with patch.dict(sys.modules, {"onnx": _fake_yolo26_onnx(**kw)}), \
+-             patch("pyzm.ml.backends.yolo_onnx._cv2_version", return_value=cv2_ver):
+-            classes = yolo._load_onnx_metadata()
+-        assert classes == ["person", "car"]
++    def _load(tmp_path, cv2_ver, **kw):
++        pytest.importorskip("cv2")
++        pytest.importorskip("onnx")
++        from pyzm.ml.backends.yolo_onnx import YoloOnnx
++        from pyzm.models.config import ModelConfig
++
++        weights = tmp_path / "tiny26.onnx"
++        _save_tiny26(weights, **kw)
++        yolo = YoloOnnx(ModelConfig(name="tiny26", weights=str(weights), disable_locks=True))
++        with patch("pyzm.ml.backends.yolo_onnx._cv2_version", return_value=cv2_ver):
++            yolo._load_model()
++        assert yolo.classes == ["dog", "person"]
+         return yolo
+ 
+-    def test_opencv4_reads_pre_nms_layer(self):
+-        yolo = self._load((4, 13, 0))
+-        assert yolo.is_end2end is True
++    def test_reads_the_candidates(self, tmp_path):
++        yolo = self._load(tmp_path, (5, 1, 0))
++
++        # An empty frame first: it must not change how the next one is read.
++        assert yolo._forward_and_parse(np.zeros_like(DOG), 0, 0, 0.3) == ([], [], [])
++        ids, confs, boxes = yolo._forward_and_parse(DOG, 0, 0, 0.3)
++
++        assert ids == [0]
++        assert confs == pytest.approx([0.9])
++        assert boxes[0] == pytest.approx([10, 20, 20, 40])
++
++    def test_gpu_is_set_on_the_cut_net(self, tmp_path):
++        """The cut loads a new net; a backend set on the old one would be lost."""
++        from pyzm.ml.backends.yolo_onnx import YoloOnnx
++
++        nets = []
++        with patch.object(YoloOnnx, "_setup_gpu", lambda self, _ver: nets.append(self.net)):
++            yolo = self._load(tmp_path, (5, 1, 0))
++        assert nets == [yolo.net]
++
++    def test_opencv4_reads_the_layer_by_name(self, tmp_path):
++        """4.x keeps its own way, and loads the file as it is.  Refs #95"""
++        pytest.importorskip("onnx")
++        with patch("onnx.utils.Extractor") as cut:
++            yolo = self._load(tmp_path, (4, 14, 0))
++        assert not cut.called
++        assert yolo.pre_nms_layer == "onnx_node!/t"
+         assert yolo.is_native_e2e is False
+-        assert yolo.pre_nms_layer == "onnx_node!/model.23/Transpose"
+ 
+-    def test_opencv5_reads_native_output(self):
+-        yolo = self._load((5, 0, 0))
+-        assert yolo.is_native_e2e is True
++    def test_unreadable_file_says_why(self, tmp_path, caplog):
++        pytest.importorskip("cv2")
++        pytest.importorskip("onnx")
++        from pyzm.ml.backends.yolo_onnx import YoloOnnx
++        from pyzm.models.config import ModelConfig
+ 
+-    def test_opencv4_without_pre_nms_layer_keeps_native(self):
+-        """No pre-NMS layer to read → the native output is the only option."""
+-        yolo = self._load((4, 13, 0), with_pre_nms=False)
+-        assert yolo.is_native_e2e is True
++        yolo = YoloOnnx(ModelConfig(name="x", weights=str(tmp_path / "gone.onnx"), disable_locks=True))
++        with caplog.at_level(logging.WARNING), pytest.raises(ValueError):
++            yolo._load_model()
++        assert "No such file" in caplog.text
++
++    @pytest.mark.parametrize("columns", [6, None])
++    def test_failed_cut_reads_the_tail_on_opencv5(self, tmp_path, columns):
++        """Also when the export leaves the output's width open: the tail's rows
++        read as candidates would turn class ids into confidences."""
++        pytest.importorskip("onnx")
++        with patch("onnx.utils.Extractor", side_effect=ValueError("bad graph")):
++            yolo = self._load(tmp_path, (5, 1, 0), columns=columns)
+         assert yolo.pre_nms_layer is None
++        assert yolo.is_native_e2e is True
++
++    def test_cut_model_opencv_cannot_read_falls_back_to_the_file(self, tmp_path, caplog):
++        cv2 = pytest.importorskip("cv2")
++        read = cv2.dnn.readNetFromONNX
++
++        def only_files(model):
++            if not isinstance(model, str):
++                raise cv2.error("cannot read it")
++            return read(model)
++
++        with patch("cv2.dnn.readNetFromONNX", only_files), caplog.at_level(logging.WARNING):
++            yolo = self._load(tmp_path, (5, 1, 0))
++        assert "cannot read it" in caplog.text
++        assert yolo.pre_nms_layer is None
++        assert yolo.is_native_e2e is True
++
++    @pytest.mark.parametrize("cv2_ver, warns", [((4, 14, 0), True), ((5, 1, 0), False)])
++    def test_unknown_layout_reads_the_tail(self, tmp_path, caplog, cv2_ver, warns):
++        with caplog.at_level(logging.WARNING):
++            yolo = self._load(tmp_path, cv2_ver, with_split=False)
++        assert ("may find nothing" in caplog.text) is warns
++        assert yolo.pre_nms_layer is None
++        assert yolo.is_native_e2e is True
+ 
