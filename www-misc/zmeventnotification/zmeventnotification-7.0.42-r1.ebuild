@@ -43,6 +43,10 @@ BDEPEND="
 	)
 "
 
+PATCHES=(
+	"${FILESDIR}/${P}-onnx-label-names.patch"
+)
+
 EPYTEST_PLUGINS=()
 EPYTEST_IGNORE=( tests/test_e2e )
 distutils_enable_tests pytest
@@ -76,7 +80,7 @@ python_install_all() {
 
 # fowners needs the web server's user, which only a runtime dependency brings
 pkg_postinst() {
-	local user=apache f
+	local user=apache f v
 	use nginx && user=nginx
 	user=${ZM_WEBSRV_USER:-${user}}
 	local group=${ZM_WEBSRV_GROUP:-${user}}
@@ -92,4 +96,13 @@ pkg_postinst() {
 	elog "2. Set the portal, user and password in ${EROOT}/etc/zm/secrets.yml"
 	elog "3. Set a monitor's Recording > Event Start Command to"
 	elog "   /usr/bin/zm_detect.py -c /etc/zm/objectconfig.yml -e %EID% -m %MID% -r \"%EC%\" -n"
+
+	for v in ${REPLACING_VERSIONS}; do
+		if ver_test "${v}" -lt 7.0.42-r1; then
+			elog
+			elog "The default object pattern dropped motorcycles. Merge the new pattern into"
+			elog "${EROOT}/etc/zm/objectconfig.yml (dispatch-conf or etc-update)."
+			break
+		fi
+	done
 }
