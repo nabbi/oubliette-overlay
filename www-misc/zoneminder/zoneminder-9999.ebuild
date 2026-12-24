@@ -200,6 +200,15 @@ fi
 # config file; media-video/go2rtc's is writable by its service user.
 IUSE+=" go2rtc"
 RDEPEND+=" go2rtc? ( media-video/go2rtc )"
+# USE=v4l (master only): local cameras go through libv4l2, which converts
+# formats ZoneMinder can't decode (old gspca webcams). Upstream links it when
+# it finds it (f47395b70, PR #9136, 2026-12-24). Other local cameras work
+# without it.
+if [[ ${PV} == 9999 || ${MY_PV_MM} == 1.39 ]]; then
+	IUSE+=" v4l"
+	DEPEND+=" v4l? ( media-libs/libv4l:= )"
+	RDEPEND+=" v4l? ( media-libs/libv4l:= )"
+fi
 # USE=audiomotion (master only): the audio visualization on the Watch,
 # Montage, Event and Monitor pages is drawn by audioMotion-analyzer, which
 # upstream leaves out because it is AGPL-3.0-or-later
@@ -377,7 +386,10 @@ src_configure() {
 	# path. Named here so the build host's PATH does not decide it; set
 	# without USE=neolink too, for a neolink installed some other way.
 	if [[ ${PV} == 9999 || ${MY_PV_MM} == 1.39 ]]; then
-		mycmakeargs+=( -DZM_PATH_NEOLINK="${EPREFIX}/usr/bin/neolink" )
+		mycmakeargs+=(
+			-DZM_PATH_NEOLINK="${EPREFIX}/usr/bin/neolink"
+			-DZM_NO_LIBV4L2="$(usex v4l OFF ON)"
+		)
 	fi
 
 	cmake_src_configure

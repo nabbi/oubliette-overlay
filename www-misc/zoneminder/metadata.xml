@@ -30,6 +30,7 @@
 		<flag name="go2rtc">Pull in <pkg>media-video/go2rtc</pkg> for WebRTC and MSE live view (Go2RTCEnabled per monitor, ZM_GO2RTC_PATH in Options &gt; System) (9999 and the snapshots from 1.39.62_pre20261219 on)</flag>
 		<flag name="neolink">Pull in <pkg>media-video/neolink</pkg> for neolink:// Source Paths, for Reolink cameras that only speak Baichuan (TCP 9000, no RTSP or ONVIF): ZoneMinder runs one neolink per such monitor on loopback and reads its RTSP stream. Master has the support built in since upstream 11bab2166; the 1.39.59_pre20261207 snapshot patches it in (9999 and the 1.39 snapshots only)</flag>
 		<flag name="nginx">Use <pkg>www-servers/nginx</pkg> with fcgiwrap and spawn-fcgi as web server (and its user:group); exclusive with apache2</flag>
+		<flag name="v4l">Use <pkg>media-libs/libv4l</pkg> for local (USB, analog) cameras whose formats ZoneMinder can't decode, such as old gspca webcams; other local cameras work without it (9999 and the snapshots from 1.39.62_pre20261224 on)</flag>
 		<flag name="vlc">Enable using <pkg>media-video/vlc</pkg> for streaming from cameras</flag>
 	</use>
 	<upstream>

@@ -15,6 +15,7 @@ snapshots, and 1.36.
 | `go2rtc` | Pulls in [`media-video/go2rtc`](../../media-video/go2rtc) for WebRTC and MSE live view (`ZM_GO2RTC_PATH`, Go2RTC on each monitor). go2rtc's shipped config is locked down as upstream [PR #9123](https://github.com/ZoneMinder/zoneminder/pull/9123) documents; its `docs/installationguide/go2rtc.rst` has the web server setup that puts ZoneMinder's login in front of go2rtc (the readthedocs guide predates it). Master and snapshots from `1.39.62_pre20261219` |
 | `mariadb` | MariaDB Connector/C and DBD::MariaDB (master only) |
 | `neolink` | `neolink://` Source Paths for Baichuan-only Reolink cameras: pulls in [`media-video/neolink`](../../media-video/neolink), which master runs per monitor since upstream 11bab2166 (`1.39.59_pre20261207` patches the support in). Master only |
+| `v4l` | Local (USB, analog) cameras go through libv4l2, for formats ZoneMinder can't decode, such as old gspca webcams. Master and snapshots from `1.39.62_pre20261224` |
 
 Set exactly one of `apiv2-cake` and `apiv2-php`. 1.36 has none of these flags.
 
@@ -81,8 +82,8 @@ Remove that file for any other series.
 | 1.36 live | `=www-misc/zoneminder-1.36.9999::oubliette **` |
 
 Live ebuilds build the branch head on every rebuild. A snapshot pins one master
-commit (`1.39.62_pre20261219`). To hold a host at a snapshot, name it in full:
-`~www-misc/zoneminder-1.39.62_pre20261219::oubliette **`.
+commit (`1.39.62_pre20261224`). To hold a host at a snapshot, name it in full:
+`~www-misc/zoneminder-1.39.62_pre20261224::oubliette **`.
 
 Database migrations only go forward. Back up the database before moving to a
 newer series; going back means restoring that backup.
