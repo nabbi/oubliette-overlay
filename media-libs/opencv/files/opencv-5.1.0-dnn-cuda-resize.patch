@@ -1,100 +1,84 @@
-Run Resize on the CUDA backend.
+dnn: run nearest Resize on CUDA
 
-OpenCV 5 uses CUDA for a network only if every op has a CUDA implementation,
-otherwise the whole network silently runs on the CPU. Resize2 has the kernel but
-was never registered, and it still used the wrapper interface of 4.x, so all
-YOLO models (nearest upsampling in the neck) ran on the CPU.
+The new graph engine had no CUDA node for Resize2, and one layer without CUDA
+puts the whole network on the CPU. That was every YOLO model.
 
-Only the nearest, asymmetric, floor mode is accepted; other modes still use the
-CPU. As on the CPU, the sampling step is 1/scale, not input size / output size.
+Takes nearest upsampling by constant powers of two, as YOLO has. Other
+factors stay on the CPU, because the kernel would read other pixels there.
 
+OpenCV branch fix/dnn-cuda-resize, commit f4d3a5653 (5.x), without its tests and
+with the names 5.1.0 has for the resize modes. No issue or PR yet.
+
+--- a/modules/dnn/src/cuda/resize.cu
++++ b/modules/dnn/src/cuda/resize.cu
+@@ -201,6 +201,10 @@
+     template void resize_nn<__half>(const Stream&, TensorSpan<__half>, TensorView<__half>, float, float, bool, bool);
+ #endif
+     template void resize_nn<float>(const Stream&, TensorSpan<float>, TensorView<float>, float, float, bool,bool);
++    template void resize_nn<int8_t>(const Stream&, TensorSpan<int8_t>, TensorView<int8_t>, float, float, bool, bool);
++    template void resize_nn<uint8_t>(const Stream&, TensorSpan<uint8_t>, TensorView<uint8_t>, float, float, bool, bool);
++    template void resize_nn<int32_t>(const Stream&, TensorSpan<int32_t>, TensorView<int32_t>, float, float, bool, bool);
++    template void resize_nn<int64_t>(const Stream&, TensorSpan<int64_t>, TensorView<int64_t>, float, float, bool, bool);
+ 
+     template <class T, std::size_t CHANNELS_PER_ITER> static
+     void launch_multichannel_resize_bilinear(const Stream& stream,
 --- a/modules/dnn/src/cuda4dnn/primitives/resize.hpp
 +++ b/modules/dnn/src/cuda4dnn/primitives/resize.hpp
-@@ -24,6 +24,8 @@ namespace cv { namespace dnn { namespace cuda4dnn {
-         InterpolationType type;
-         bool align_corners;
-         bool half_pixel_centers;
-+        // input step per output pixel; 0 means input size / output size
-+        float step_height = 0.f, step_width = 0.f;
-     };
+@@ -11,6 +11,7 @@
  
+ #include "../kernels/resize.hpp"
+ 
++#include <type_traits>
+ #include <utility>
+ 
+ namespace cv { namespace dnn { namespace cuda4dnn {
+@@ -29,8 +30,6 @@
      template <class T>
-@@ -37,6 +39,8 @@ namespace cv { namespace dnn { namespace cuda4dnn {
-             type = config.type;
-             align_corners = config.align_corners;
-             half_pixel_centers = config.half_pixel_centers;
-+            step_height = config.step_height;
-+            step_width = config.step_width;
+     class ResizeOp final : public CUDABackendNode {
+     public:
+-        using wrapper_type = GetCUDABackendWrapperType<T>;
+-
+         ResizeOp(csl::Stream stream_, const ResizeConfiguration& config)
+             : stream(std::move(stream_))
+         {
+@@ -40,18 +39,15 @@
          }
  
          void forward(
-@@ -46,13 +50,33 @@ namespace cv { namespace dnn { namespace cuda4dnn {
+-            const std::vector<cv::Ptr<BackendWrapper>>& inputs,
+-            const std::vector<cv::Ptr<BackendWrapper>>& outputs,
++            const std::vector<UMat>& inputs,
++            const std::vector<UMat>& outputs,
+             csl::Workspace& workspace) override
          {
              // sometimes the target shape is taken from the second input; we don't use it however
              CV_Assert((inputs.size() == 1 || inputs.size() == 2) && outputs.size() == 1);
-+            CV_UNUSED(workspace);
  
-             auto input_wrapper = inputs[0].dynamicCast<wrapper_type>();
+-            auto input_wrapper = inputs[0].dynamicCast<wrapper_type>();
 -            auto input = input_wrapper->getView();
 -
-             auto output_wrapper = outputs[0].dynamicCast<wrapper_type>();
+-            auto output_wrapper = outputs[0].dynamicCast<wrapper_type>();
 -            auto output = output_wrapper->getSpan();
-+            resize(input_wrapper->getView(), output_wrapper->getSpan());
-+        }
++            auto input = csl::viewOf<T>(inputs[0]);
++            auto output = csl::spanOf<T>(outputs[0]);
  
-+        void forward(
-+            const std::vector<UMat>& inputs,
-+            const std::vector<UMat>& outputs,
-+            csl::Workspace& workspace) override
-+        {
-+            CV_Assert(inputs.size() == 1 && outputs.size() == 1);
-+            CV_UNUSED(workspace);
-+
-+            UMat input = inputs[0], output = outputs[0];
-+            if (input.dims == 3)  // N x C x W is resized along W only
-+            {
-+                input = input.reshape(1, MatShape({input.size[0], input.size[1], 1, input.size[2]}));
-+                output = output.reshape(1, MatShape({output.size[0], output.size[1], 1, output.size[2]}));
-+            }
-+            resize(csl::viewOf<T>(input), csl::spanOf<T>(output));
-+        }
-+
-+    private:
-+        void resize(csl::TensorView<T> input, csl::TensorSpan<T> output)
-+        {
              const auto compute_scale = [this](std::size_t input_size, std::size_t output_size) {
                  return (align_corners && output_size > 1) ?
-                             static_cast<float>(input_size - 1) / (output_size - 1) :
-@@ -63,6 +87,14 @@ namespace cv { namespace dnn { namespace cuda4dnn {
-             auto in_height = input.get_axis_size(-2), in_width = input.get_axis_size(-1);
-             float scale_height = compute_scale(in_height, out_height),
-                   scale_width = compute_scale(in_width, out_width);
-+            // An unchanged size is a plain copy, and may run in place.
-+            if (in_height != out_height || in_width != out_width)
-+            {
-+                if (step_height > 0.f)
-+                    scale_height = step_height;
-+                if (step_width > 0.f)
-+                    scale_width = step_width;
-+            }
+@@ -66,8 +62,10 @@
  
              if (type == InterpolationType::NEAREST_NEIGHBOUR)
                  kernels::resize_nn<T>(stream, output, input, scale_height, scale_width, align_corners, half_pixel_centers);
-@@ -70,10 +102,10 @@ namespace cv { namespace dnn { namespace cuda4dnn {
+-            else if (type == InterpolationType::BILINEAR)
++            else if constexpr (std::is_same<T, float>::value || std::is_same<T, half>::value)
                  kernels::resize_bilinear<T>(stream, output, input, scale_height, scale_width, half_pixel_centers);
++            else
++                CV_Error(Error::StsNotImplemented, "Bilinear resize needs a floating-point type.");
          }
  
--    private:
-         csl::Stream stream;
-         InterpolationType type;
-         bool align_corners, half_pixel_centers;
-+        float step_height, step_width;
-     };
- 
- }}} /* namespace cv::dnn::cuda4dnn */
+     private:
 --- a/modules/dnn/src/layers/resize2_layer.cpp
 +++ b/modules/dnn/src/layers/resize2_layer.cpp
-@@ -1107,8 +1107,20 @@ public:
+@@ -1107,8 +1107,23 @@
  
      virtual bool supportBackend(int backendId) CV_OVERRIDE
      {
@@ -102,21 +86,24 @@ CPU. As on the CPU, the sampling step is 1/scale, not input size / output size.
          if (backendId == DNN_BACKEND_CUDA)
 -            return interpolation == "nearest" || interpolation == "bilinear" || interpolation == "opencv_linear";
 +        {
-+            // The kernel matches the CPU only for this nearest mode. One input means that the
-+            // importer has folded constant scales or sizes into the parameters.
++            // Only nearest upsampling by a power of two, as in YOLO models. The kernel steps by in/out, which
++            // equals 1/scale and is exact in float only then, so that it reads the same pixels as the CPU.
++            auto isPowerOfTwo = [](float scale) { int e; return scale >= 1.f && std::frexp(scale, &e) == 0.5f; };
 +            Net::Impl* netimpl_ = getNetImpl(this);
-+            if (!netimpl_ || inputs.size() != 1 || !blobs.empty() || dynamicOutputShapes())
++            // One input means that the importer has folded constant scales into the parameters.
++            if (!netimpl_ || inputs.size() != 1 || alignCorners || halfPixelCenters || antialias)
 +                return false;
++            // an intermediate arg has no type until the first forward; refuse only a known unsupported one
 +            const int t = netimpl_->argData(inputs[0]).type;
-+            return (t < 0 || t == CV_32F || t == CV_16F) && interpolation == "nearest" &&
++            return (t < 0 || isCudaNodeType(t, false)) && interpolation == "nearest" &&
 +                   coordTransModeE == CoordTransMode::ASYMMETRIC && nearestModeE == NearestMode::FLOOR &&
-+                   !alignCorners && !halfPixelCenters && !antialias;
++                   isPowerOfTwo(zoomFactorHeight) && isPowerOfTwo(zoomFactorWidth);
 +        }
 +#endif
  
          if (backendId == DNN_BACKEND_CANN)
              return interpolation == "nearest" || interpolation == "bilinear" || interpolation == "opencv_linear";
-@@ -1503,35 +1515,22 @@ public:
+@@ -1503,36 +1518,19 @@
  
  
  #ifdef HAVE_CUDA
@@ -126,25 +113,18 @@ CPU. As on the CPU, the sampling step is 1/scale, not input size / output size.
 -        const std::vector<Ptr<BackendWrapper>>& outputs
 -    ) override
 +    Ptr<BackendNode> initCUDA(void *context_,
-+                              InputArrayOfArrays,
++                              InputArrayOfArrays inputs_arr,
 +                              InputArrayOfArrays) CV_OVERRIDE
      {
          auto context = reinterpret_cast<csl::CSLContext*>(context_);
  
          cuda4dnn::ResizeConfiguration config;
 -        if (interpolation == "nearest")
-+        config.type = InterpolationType::NEAREST_NEIGHBOUR;  // the only mode supportBackend() accepts
-+        config.align_corners = alignCorners;
-+        config.half_pixel_centers = halfPixelCenters;
-+        // As on the CPU: the step is 1/scale, which is not in/out when in*scale is not integral.
-+        if (zoomFactorHeight > 0 && zoomFactorWidth > 0)
-         {
+-        {
 -            config.type = InterpolationType::NEAREST_NEIGHBOUR;
 -            config.align_corners = alignCorners;
 -            config.half_pixel_centers = halfPixelCenters;
-+            config.step_height = 1.f / zoomFactorHeight;
-+            config.step_width = 1.f / zoomFactorWidth;
-         }
+-        }
 -        else if (interpolation == "bilinear")
 -        {
 -            config.type = InterpolationType::BILINEAR;
@@ -159,12 +139,19 @@ CPU. As on the CPU, the sampling step is 1/scale, not input size / output size.
 -        }
 -        else
 -            CV_Error(Error::StsNotImplemented, "Requested interpolation mode is not available in resize layer.");
-         return make_cuda_node<cuda4dnn::ResizeOp>(preferableTarget, std::move(context->stream), config);
+-        return make_cuda_node<cuda4dnn::ResizeOp>(preferableTarget, std::move(context->stream), config);
++        // the only mode supportBackend() accepts
++        config.type = InterpolationType::NEAREST_NEIGHBOUR;
++        config.align_corners = false;
++        config.half_pixel_centers = false;
++        return make_cuda_node_with_type<cuda4dnn::ResizeOp>(preferableTarget, inputs_arr.type(0),
++                                                            std::move(context->stream), config);
      }
  #endif
+ 
 --- a/modules/dnn/src/op_cuda.cpp
 +++ b/modules/dnn/src/op_cuda.cpp
-@@ -86,6 +86,7 @@ void registerCudaCommonExecs()
+@@ -86,6 +86,7 @@
      CV_DNN_REGISTER_EXEC_CLASS(Gather2,         DNN_BACKEND_CUDA, CUDALegacyExec);
      CV_DNN_REGISTER_EXEC_CLASS(Not,             DNN_BACKEND_CUDA, CUDALegacyExec);
      CV_DNN_REGISTER_EXEC_CLASS(Reduce2,         DNN_BACKEND_CUDA, CUDALegacyExec);
