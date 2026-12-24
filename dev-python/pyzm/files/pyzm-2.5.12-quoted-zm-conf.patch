@@ -1,0 +1,92 @@
+fix(zm): accept quoted values in zm.conf
+
+ZoneMinder accepts quotes around values in zm.conf and conf.d and drops them.
+pyzm kept them, so ZM_DB_PASS="secret" failed with "Access denied". Drop them
+in both places pyzm reads these files.
+
+
+diff --git a/pyzm/log.py b/pyzm/log.py
+index f92cc44..8f30a96 100644
+--- a/pyzm/log.py
++++ b/pyzm/log.py
+@@ -91,7 +91,7 @@ def _read_zm_conf_full(conf_path: str = "/etc/zm") -> dict[str, str]:
+             parser.read_string("[zm_root]\n" + fh.read())
+ 
+     section = parser["zm_root"] if parser.has_section("zm_root") else {}
+-    return {
++    values = {
+         "dbuser": section.get("ZM_DB_USER", "zmuser"),
+         "dbpassword": section.get("ZM_DB_PASS", "zmpass"),
+         "dbhost": section.get("ZM_DB_HOST", "localhost"),
+@@ -100,6 +100,8 @@ def _read_zm_conf_full(conf_path: str = "/etc/zm") -> dict[str, str]:
+         "webgroup": section.get("ZM_WEB_GROUP", "www-data"),
+         "logpath": section.get("ZM_PATH_LOGS", "/var/log/zm"),
+     }
++    # ZoneMinder's own parsers accept quoted values and drop the quotes.
++    return {k: v.strip("'\"") for k, v in values.items()}
+ 
+ 
+ def _read_zm_db_log_config(
+diff --git a/pyzm/zm/db.py b/pyzm/zm/db.py
+index bba00f6..b1cb32d 100644
+--- a/pyzm/zm/db.py
++++ b/pyzm/zm/db.py
+@@ -75,12 +75,14 @@ def _read_zm_conf(conf_path: str = _CONF_PATH) -> dict[str, str]:
+             parser.read_string("[zm_root]\n" + fh.read())
+ 
+     section = parser["zm_root"] if parser.has_section("zm_root") else {}
+-    return {
++    values = {
+         "user": section.get("ZM_DB_USER", "zmuser"),
+         "password": section.get("ZM_DB_PASS", "zmpass"),
+         "host": section.get("ZM_DB_HOST", "localhost"),
+         "database": section.get("ZM_DB_NAME", "zm"),
+     }
++    # ZoneMinder's own parsers accept quoted values and drop the quotes.
++    return {k: v.strip("'\"") for k, v in values.items()}
+ 
+ 
+ def _load_driver():
+diff --git a/tests/test_log.py b/tests/test_log.py
+index 7d0c646..1643124 100644
+--- a/tests/test_log.py
++++ b/tests/test_log.py
+@@ -93,6 +93,16 @@ class TestReadZmConfFull:
+         result = _read_zm_conf_full(str(tmp_path))
+         assert result["dbuser"] == "overridden"
+ 
++    @pytest.mark.parametrize("quote", ['"', "'", ""])
++    def test_quoted_values(self, tmp_path, quote):
++        """ZoneMinder accepts quoted values and drops the quotes."""
++        (tmp_path / "zm.conf").write_text(
++            "ZM_DB_PASS=%stestpass%s\nZM_PATH_LOGS=%s/tmp/zmlogs%s\n" % ((quote,) * 4)
++        )
++        result = _read_zm_conf_full(str(tmp_path))
++        assert result["dbpassword"] == "testpass"
++        assert result["logpath"] == "/tmp/zmlogs"
++
+     def test_defaults_when_missing(self, tmp_path):
+         (tmp_path / "zm.conf").write_text("")
+         (tmp_path / "conf.d").mkdir()
+diff --git a/tests/test_zm/test_db.py b/tests/test_zm/test_db.py
+index 86c4522..dccb0dd 100644
+--- a/tests/test_zm/test_db.py
++++ b/tests/test_zm/test_db.py
+@@ -40,6 +40,17 @@ class TestReadZmConf:
+         creds = _read_zm_conf(str(tmp_path))
+         assert creds["user"] == "overridden"
+ 
++    @pytest.mark.parametrize("quote", ['"', "'", ""])
++    def test_quoted_values(self, tmp_path, quote):
++        """ZoneMinder accepts quoted values and drops the quotes."""
++        (tmp_path / "zm.conf").write_text("ZM_DB_PASS=base\nZM_DB_USER = %smyuser%s \n" % (quote, quote))
++        (tmp_path / "conf.d").mkdir()
++        (tmp_path / "conf.d" / "99-local.conf").write_text("ZM_DB_PASS=%sit's\"ok%s\n" % (quote, quote))
++
++        creds = _read_zm_conf(str(tmp_path))
++        assert creds["user"] == "myuser"
++        assert creds["password"] == "it's\"ok"
++
+ 
+ class TestGetZmDb:
+     """Tests for get_zm_db() with explicit credential overrides."""

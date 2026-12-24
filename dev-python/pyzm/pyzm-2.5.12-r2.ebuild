@@ -66,6 +66,7 @@ BDEPEND="
 PATCHES=(
 	"${FILESDIR}/${P}-yolo26-one-path.patch"
 	"${FILESDIR}/${P}-opencv5-gpu-report.patch"
+	"${FILESDIR}/${P}-quoted-zm-conf.patch"
 )
 
 EPYTEST_PLUGINS=()
