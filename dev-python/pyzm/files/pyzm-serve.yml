@@ -1,0 +1,23 @@
+# Settings of the pyzm-serve service. All of them:
+# https://pyzmng.readthedocs.io/en/latest/guide/serve.html
+
+# 0.0.0.0 if ZoneMinder runs on another machine; then set a password below
+host: "127.0.0.1"
+port: 5000
+
+base_path: "/var/lib/zmeventnotification/models"
+# gpu needs media-libs/opencv[cuda,cudnn]
+processor: cpu
+# false: fail a request when the GPU does, instead of going on on the CPU
+#allow_cpu_fallback: false
+
+# "name in the client's objectconfig.yml=model file". The client asks for the
+# name, and "YOLO ONNX" is the one in www-misc/zmeventnotification's config.
+models:
+  - "YOLO ONNX=yolo26n"
+
+#auth_enabled: true
+#auth_username: "admin"
+#auth_password: ""
+# openssl rand -hex 32
+#token_secret: ""

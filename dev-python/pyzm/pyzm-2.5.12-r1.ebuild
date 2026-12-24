@@ -6,7 +6,7 @@ EAPI=8
 DISTUTILS_USE_PEP517=setuptools
 PYTHON_COMPAT=( python3_{13..14} )
 
-inherit distutils-r1
+inherit distutils-r1 systemd
 
 DESCRIPTION="ZoneMinder API client, logger and object detection library"
 HOMEPAGE="
@@ -43,11 +43,17 @@ SERVE_DEPEND="
 	dev-python/pyyaml[${PYTHON_USEDEP}]
 	dev-python/uvicorn[${PYTHON_USEDEP}]
 "
+# the config file belongs to group pyzm
+DEPEND="serve? ( acct-group/pyzm )"
 RDEPEND="
 	>=dev-python/pydantic-2.0.0[${PYTHON_USEDEP}]
 	>=dev-python/requests-2.18.4[${PYTHON_USEDEP}]
 	ml? ( ${ML_DEPEND} )
-	serve? ( ${SERVE_DEPEND} )
+	serve? (
+		acct-group/pyzm
+		acct-user/pyzm
+		${SERVE_DEPEND}
+	)
 "
 BDEPEND="
 	test? (
@@ -76,10 +82,46 @@ EPYTEST_IGNORE=(
 )
 distutils_enable_tests pytest
 
+python_install() {
+	distutils-r1_python_install
+	use serve || return
+
+	# upstream has no command for it. The services need one, as python -m takes
+	# the system's default Python, which may not be one pyzm is built for.
+	cat > "${T}"/pyzm-serve <<-EOF || die
+		#!/usr/bin/env python3
+		from pyzm.serve.__main__ import main
+
+		if __name__ == "__main__":
+		    main()
+	EOF
+	python_doscript "${T}"/pyzm-serve
+}
+
+python_install_all() {
+	distutils-r1_python_install_all
+	use serve || return
+
+	insinto /etc/zm
+	doins "${FILESDIR}"/pyzm-serve.yml
+	# it can hold a password
+	fowners root:pyzm /etc/zm/pyzm-serve.yml
+	fperms 0640 /etc/zm/pyzm-serve.yml
+
+	newinitd "${FILESDIR}"/pyzm-serve.initd pyzm-serve
+	newconfd "${FILESDIR}"/pyzm-serve.confd pyzm-serve
+	systemd_dounit "${FILESDIR}"/pyzm-serve.service
+}
+
 pkg_postinst() {
 	use ml || return
 	elog "Object detection needs a model, which this package does not install."
 	elog "With OpenCV 5, use ONNX models (YOLO11, YOLO26): it no longer reads"
 	elog "Darknet (YOLOv3/v4 .cfg and .weights), which needs OpenCV 4."
 	elog "GPU detection needs media-libs/opencv[cuda,cudnn]."
+	use serve || return
+	elog
+	elog "The detection server is the pyzm-serve service. Set its models and address in"
+	elog "${EROOT}/etc/zm/pyzm-serve.yml, then point ml_gateway in the client's"
+	elog "objectconfig.yml to it."
 }

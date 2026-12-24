@@ -1,0 +1,31 @@
+#!/sbin/openrc-run
+# Copyright 2026 Gentoo Authors
+# Distributed under the terms of the GNU General Public License v2
+
+description="pyzm object detection server"
+
+: "${PYZM_SERVE_CONFIG:=/etc/zm/pyzm-serve.yml}"
+
+supervisor="supervise-daemon"
+command="/usr/bin/pyzm-serve"
+command_args="--config ${PYZM_SERVE_CONFIG} ${PYZM_SERVE_OPTS}"
+command_user="pyzm:pyzm"
+directory="/var/lib/pyzm"
+output_log="/var/log/pyzm-serve.log"
+error_log="/var/log/pyzm-serve.log"
+# give up after 5 crashes in 2 minutes; (delay + time to fail) * max has to
+# stay under the period (supervise-daemon defaults: 10 in 12s), or it
+# respawns forever. Loading a model can take seconds before it fails.
+respawn_delay=5
+respawn_max=5
+respawn_period=120
+required_files="${PYZM_SERVE_CONFIG}"
+
+depend() {
+	need net
+	before zoneminder
+}
+
+start_pre() {
+	checkpath -f -m 0640 -o pyzm:pyzm /var/log/pyzm-serve.log
+}

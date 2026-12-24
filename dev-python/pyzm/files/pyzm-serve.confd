@@ -1,0 +1,6 @@
+# /etc/conf.d/pyzm-serve
+# The server's settings (address, models, GPU, password) are in this file:
+#PYZM_SERVE_CONFIG="/etc/zm/pyzm-serve.yml"
+
+# --debug is the only option that works together with a config file
+#PYZM_SERVE_OPTS="--debug"

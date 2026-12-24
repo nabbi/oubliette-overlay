@@ -6,7 +6,7 @@
 	</maintainer>
 	<use>
 		<flag name="ml">Local object detection with <pkg>media-libs/opencv</pkg></flag>
-		<flag name="serve">Detection server (pyzm.serve) that keeps the model loaded</flag>
+		<flag name="serve">Detection server (pyzm.serve) that keeps the model loaded, with its service</flag>
 	</use>
 	<upstream>
 		<bugs-to>https://github.com/ZoneMinder/pyzmNg/issues</bugs-to>

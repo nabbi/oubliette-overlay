@@ -1,0 +1,24 @@
+[Unit]
+Description=pyzm object detection server
+Wants=network-online.target
+After=network-online.target
+Before=zoneminder.service
+
+[Service]
+User=pyzm
+Group=pyzm
+WorkingDirectory=/var/lib/pyzm
+# NVIDIA: libcuda creates /dev/nvidia-uvm through the setuid nvidia-modprobe,
+# which NoNewPrivileges blocks; do it as root first (skipped without it)
+ExecStartPre=-+/usr/bin/nvidia-modprobe -u -c 0
+ExecStart=/usr/bin/pyzm-serve --config /etc/zm/pyzm-serve.yml
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/pyzm
+
+[Install]
+WantedBy=multi-user.target
