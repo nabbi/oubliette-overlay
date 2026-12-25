@@ -7,8 +7,9 @@ PYTHON_COMPAT=( python3_{12..15} )
 
 inherit cmake flag-o-matic python-any-r1 systemd
 
-# the ggml release vendored in ggml/ of this llama.cpp release
-GGML_PV=1.3.0
+# the ggml vendored in ggml/ of this llama.cpp: a release, or for a nightly
+# the sci-ml/ggml snapshot of the same tag
+GGML_PV=1.3.0_p20261225
 TINY_LLAMAS_COMMIT="99dd1a73db5a37100bd4ae633f4cfce6560e1567"
 
 DESCRIPTION="LLM inference in C/C++: llama-server, llama-cli and GGUF tools"
@@ -18,14 +19,23 @@ if [[ ${PV} == *9999* ]]; then
 	inherit git-r3
 	EGIT_REPO_URI="https://github.com/ggml-org/llama.cpp.git"
 	# web UI of a recent nightly; the live tree may expect a newer one
-	LLAMA_BUILD=13368
+	LLAMA_BUILD=13714
 else
-	# from https://github.com/ggml-org/llama.cpp/releases/download/v${PV}/nightly-tag.txt
-	LLAMA_BUILD=13368
-	LLAMA_BUILD_COMMIT=d05926e
-	SRC_URI="https://github.com/ggml-org/llama.cpp/archive/refs/tags/v${PV}.tar.gz
-		-> ${P}.tar.gz"
-	S="${WORKDIR}/llama.cpp-${PV}"
+	if [[ ${PV} == *_p* ]]; then
+		# a nightly after the release, and the commit its tag points at
+		LLAMA_BUILD=13714
+		LLAMA_BUILD_COMMIT=26d4e03
+		LLAMA_TAG=b${LLAMA_BUILD}
+	else
+		# from https://github.com/ggml-org/llama.cpp/releases/download/v${PV}/nightly-tag.txt
+		LLAMA_BUILD=13368
+		LLAMA_BUILD_COMMIT=d05926e
+		LLAMA_TAG=v${PV}
+	fi
+	# same distfile name as in the sci-ml/ggml snapshots
+	SRC_URI="https://github.com/ggml-org/llama.cpp/archive/refs/tags/${LLAMA_TAG}.tar.gz
+		-> llama.cpp-${LLAMA_TAG}.tar.gz"
+	S="${WORKDIR}/llama.cpp-${LLAMA_TAG#v}"
 	KEYWORDS="~amd64"
 fi
 
