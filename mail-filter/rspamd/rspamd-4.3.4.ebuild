@@ -67,8 +67,8 @@ BDEPEND="
 "
 
 PATCHES=(
-	"${FILESDIR}/${PN}-3.12-cmake-lua-version.patch"
-	"${FILESDIR}/${PN}-4.2.3-unbundle-lua.patch"
+	"${FILESDIR}/${PN}-4.3.3-cmake-lua-version.patch"
+	"${FILESDIR}/${PN}-4.3.3-unbundle-lua.patch"
 	"${FILESDIR}/${PN}-3.12-unbundle-snowball.patch"
 	# gpt: a verdict is cached per text and context, not per text alone
 	"${FILESDIR}/${PN}-4.2.3-gpt-cache-context.patch"
@@ -87,6 +87,11 @@ src_prepare() {
 	sed -i -e 's/User=_rspamd/User=rspamd/g' \
 		rspamd.service \
 		|| die
+
+	# Upstream did not bump the release base for 4.3.2 and 4.3.3, which marks
+	# a release tarball build as a development one ("4.3.3-dev").
+	sed -i -e "/^set(RSPAMD_RELEASE_BASE /s/\"[0-9.]*\"/\"${PV}\"/" \
+		CMakeLists.txt || die
 }
 
 src_configure() {
