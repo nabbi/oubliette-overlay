@@ -90,8 +90,17 @@ Started from GURU's ebuild. Differences:
 
 ## sci-ml/ollama
 
-Rebuilt from ::gentoo's ebuild on system ggml; the 9999 follows
-`LLAMA_CPP_VERSION` on ollama's main.
+Kept for what ::gentoo's ebuild (0.40.26, also on system ggml) does not have:
+
+- `USE=rocm` and `USE=vulkan`, which require `sci-ml/ggml` built with that
+  backend. Without them ollama installs on a CPU-only ggml with no warning.
+- The CUDA link fix for hosts without `nvidia-drivers`, below.
+- A 9999 ebuild, which follows `LLAMA_CPP_VERSION` on ollama's main.
+- GPU setup notes in `pkg_postinst` and `/etc/conf.d/ollama`.
+
+Drop the package if ::gentoo gains the USE flags and the link fix.
+
+Build and setup notes:
 
 - `ollama-0.31.1-ggml.patch` stops ollama's server CMake from installing its
   own copies of the ggml libraries; `src_install` symlinks the system ones
@@ -104,8 +113,8 @@ Rebuilt from ::gentoo's ebuild on system ggml; the 9999 follows
   the kernel command line for large models, e.g. `ttm.pages_limit=41943040`
   (160 GiB in 4 KiB pages). For ROCm set `AMDGPU_TARGETS="gfx1151"` on ggml.
 - Links with `-Wl,--allow-shlib-undefined` when `ggml[cuda]` is installed,
-  as llama-cpp does; ::gentoo's ollama-0.40.19-r1 lacks this and fails to
+  as llama-cpp does; ::gentoo's ollama-0.40.26 lacks this and fails to
   link on hosts without `nvidia-drivers`.
 - A version bump starts from the release's `LLAMA_CPP_VERSION` (the
   `LLAMA_CPP_tag`). The ggml that llama.cpp tag vendors must not be newer
-  than `sci-ml/ggml`: 0.40.22 pins b13085, which vendors ggml 1.2.0.
+  than `sci-ml/ggml`: 0.40.26 pins b13665, which vendors ggml 1.3.0.

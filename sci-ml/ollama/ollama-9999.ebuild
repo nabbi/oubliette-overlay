@@ -14,7 +14,7 @@ if [[ ${PV} == *9999* ]]; then
 	LLAMA_CPP_URI="https://github.com/ggml-org/llama.cpp.git"
 else
 	# the llama.cpp tag is in the release's LLAMA_CPP_VERSION
-	LLAMA_CPP_tag=b13085
+	LLAMA_CPP_tag=b13665
 
 	SRC_URI="
 		https://github.com/ollama/${PN}/archive/refs/tags/v${PV}.tar.gz -> ${P}.gh.tar.gz
@@ -35,15 +35,14 @@ RESTRICT="mirror test"
 DEPEND="
 	acct-group/ollama
 	acct-user/ollama
-	>=sci-ml/ggml-1.2.0:=[rocm?,vulkan?]
+	>=sci-ml/ggml-1.3.0:=[rocm?,vulkan?]
 "
 RDEPEND="
 	${DEPEND}
 	net-misc/curl:=
 "
 BDEPEND="
-	>=dev-lang/go-1.26.10
-	dev-libs/stb
+	>=dev-lang/go-1.26.12
 "
 
 PATCHES=(
@@ -82,14 +81,6 @@ src_prepare() {
 	# Switch to the llama.cpp source directory
 	pushd "${llama_src}" > /dev/null || die
 	eapply "${llama_patch_dir}"/*.patch
-
-	# Remove vendored
-	cmake_comment_add_subdirectory -f vendor stb
-	rm -r vendor/stb || die
-	sed -i \
-		-e "s|vendor::stb ||" \
-		tools/mtmd/CMakeLists.txt \
-		|| die
 	popd > /dev/null || die
 }
 
