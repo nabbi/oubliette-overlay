@@ -12,9 +12,9 @@ Why the packages are here (`scripts/package-metrics -v` lists them):
 |---|--:|
 | not in ::gentoo | 110 |
 | newer than ::gentoo | 11 |
-| fixes on top of ::gentoo | 16 |
+| fixes on top of ::gentoo | 15 |
 | acct-group / acct-user | 24 |
-| **total** (207 ebuilds) | **161** |
+| **total** (206 ebuilds) | **160** |
 <!-- /package-metrics -->
 
 Related repositories:
