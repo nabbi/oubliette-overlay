@@ -8,12 +8,20 @@ PYTHON_COMPAT=( python3_{13..14} )
 
 inherit distutils-r1 systemd
 
+# The YOLO26 patch is too large for files/ and lives in
+# https://github.com/nabbi/oubliette-distfiles, pinned here by commit.
+DISTFILES_COMMIT="e1cc6188a5d481f5fa4e8146f6479480e27bc53a"
+
 DESCRIPTION="ZoneMinder API client, logger and object detection library"
 HOMEPAGE="
 	https://github.com/ZoneMinder/pyzmNg
 	https://pyzmng.readthedocs.io/en/latest/
 "
-SRC_URI="https://github.com/ZoneMinder/pyzmNg/archive/v${PV}.tar.gz -> ${P}.gh.tar.gz"
+SRC_URI="
+	https://github.com/ZoneMinder/pyzmNg/archive/v${PV}.tar.gz -> ${P}.gh.tar.gz
+	https://raw.githubusercontent.com/nabbi/oubliette-distfiles/${DISTFILES_COMMIT}/${CATEGORY}/${PN}/yolo26-one-path.patch
+		-> ${P}-yolo26-one-path.patch
+"
 S="${WORKDIR}/pyzmNg-${PV}"
 
 LICENSE="GPL-2"
@@ -64,7 +72,7 @@ BDEPEND="
 "
 
 PATCHES=(
-	"${FILESDIR}/${P}-yolo26-one-path.patch"
+	"${DISTDIR}/${P}-yolo26-one-path.patch"
 	"${FILESDIR}/${P}-opencv5-gpu-report.patch"
 	"${FILESDIR}/${P}-quoted-zm-conf.patch"
 )
