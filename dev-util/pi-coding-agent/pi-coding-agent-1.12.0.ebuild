@@ -6,7 +6,7 @@ EAPI=8
 # The npm dependencies, as `npm install --omit=dev --ignore-scripts` resolved
 # them, from oubliette-distfiles: scripts/npm-dist-deps builds the tarball,
 # and this pins the commit that added it.
-DISTFILES_COMMIT="5d2cec7428cdf719fe5492cf5ccd61265ffdb578"
+DISTFILES_COMMIT="d14732c5e04a8a38944f96fd7f6c6a1842ba4938"
 
 DESCRIPTION="pi, a minimal terminal coding agent"
 HOMEPAGE="https://github.com/earendil-works/pi"
