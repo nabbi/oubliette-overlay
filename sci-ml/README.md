@@ -16,6 +16,11 @@ Differences from ::gentoo's ebuild:
 - `_pYYYYMMDD` versions are the release with the `ggml/` of a llama.cpp nightly
   copied over it, as upstream's sync does: the ggml repo only moves at
   releases, llama.cpp's copy daily.
+- `1.3.0_p20261225-r1` carries `gallocr-leaf-realloc.patch`: the graph
+  allocator checked the sizes of nodes but not of leafs before reusing a
+  reservation, and llama-server aborted in `ggml_gallocr_init_tensor` when
+  two slots read prompts at once with a separate MTP draft file. Not
+  upstream yet; drop it once a snapshot has the fix.
 - `USE=opencl` passes `-DGGML_OPENCL`; ::gentoo never did, so the backend was
   not built. No Adreno binary kernel download at build time.
 - `USE=rpc` for the RPC backend.

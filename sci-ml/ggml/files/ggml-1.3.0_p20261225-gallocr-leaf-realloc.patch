@@ -1,0 +1,33 @@
+ggml_gallocr_needs_realloc compares every node and its sources with the
+reserved sizes, but for the leafs only their count. A leaf that grew while
+no node changed size was then placed in its old, smaller reservation:
+ggml_gallocr_init_tensor asserts on it, and with NDEBUG the tensor overruns
+its slot.
+
+Seen with llama-server b13714 and draft-mtp on a separate MTP file
+(Mistral 5 Nano): rs_s_copy of the draft graph has one entry per sequence
+of the ubatch, 4 bytes were reserved from a one-sequence graph, and a
+ubatch with tokens of two slots needs 8.
+
+--- a/src/ggml-alloc.c
++++ b/src/ggml-alloc.c
+@@ -1110,6 +1110,19 @@
+         return true;
+     }
+ 
++    // the leafs are allocated from their own records, which the checks of the node sources below do not cover
++    for (int i = 0; i < graph->n_leafs; i++) {
++        struct ggml_tensor * leaf = graph->leafs[i];
++        struct leaf_alloc * leaf_alloc = &galloc->leaf_allocs[i];
++
++        if (!ggml_gallocr_node_needs_realloc(galloc, leaf, &leaf_alloc->leaf)) {
++#ifndef NDEBUG
++            GGML_LOG_DEBUG("%s: leaf %s is not valid\n", __func__, leaf->name);
++#endif
++            return true;
++        }
++    }
++
+     for (int i = 0; i < graph->n_nodes; i++) {
+         struct ggml_tensor * node = graph->nodes[i];
+         struct node_alloc * node_alloc = &galloc->node_allocs[i];

@@ -101,6 +101,11 @@ BDEPEND="
 
 DOCS=( AUTHORS CONTRIBUTING.md docs/gguf.md README.md )
 
+# applied to the nightly's ggml/, which src_prepare moves in first
+PATCHES=(
+	"${FILESDIR}"/${P}-gallocr-leaf-realloc.patch
+)
+
 pkg_pretend() {
 	[[ ${MERGE_TYPE} != binary ]] && use openmp && tc-check-openmp
 }
