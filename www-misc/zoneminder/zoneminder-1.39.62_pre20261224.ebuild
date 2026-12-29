@@ -187,8 +187,7 @@ RDEPEND="
 # USE=neolink (master only): neolink:// Source Paths for Reolink cameras that
 # only speak Baichuan (TCP 9000; no RTSP, ONVIF or HTTP). Master has them
 # since 11bab2166 (PR #9046), so the flag only pulls in media-video/neolink,
-# which ZoneMinder runs one of per such monitor on loopback. The
-# 1.39.59_pre20261207 snapshot still patches the support in.
+# which ZoneMinder runs one of per such monitor on loopback.
 if [[ ${PV} == 9999 || ${MY_PV_MM} == 1.39 ]]; then
 	IUSE+=" neolink"
 	RDEPEND+=" neolink? ( >=media-video/neolink-0.6.3_p20261204 )"

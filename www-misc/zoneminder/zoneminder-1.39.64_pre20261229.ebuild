@@ -27,7 +27,7 @@ if [[ ${PV} == 9999 || ${MY_PV_P} == 9999 ]]; then
 else
 	# Snapshot ebuilds (<version.txt>_pre<commit date>, scripts/snapshot.sh)
 	# take an untagged upstream commit, MY_ZM_COMMIT; releases take the tag.
-	MY_ZM_COMMIT="e70bd8f47aef1c94e320b512ac623541b86a3571"
+	MY_ZM_COMMIT="1b31512e6d70631cdd210d4223aff7be4c9025a8"
 
 	# Portage normally handles the pinned submodule releases fine,
 	# however upstream had multiple regressions from accidentally touching them,
@@ -187,11 +187,25 @@ RDEPEND="
 # USE=neolink (master only): neolink:// Source Paths for Reolink cameras that
 # only speak Baichuan (TCP 9000; no RTSP, ONVIF or HTTP). Master has them
 # since 11bab2166 (PR #9046), so the flag only pulls in media-video/neolink,
-# which ZoneMinder runs one of per such monitor on loopback. The
-# 1.39.59_pre20261207 snapshot still patches the support in.
+# which ZoneMinder runs one of per such monitor on loopback.
 if [[ ${PV} == 9999 || ${MY_PV_MM} == 1.39 ]]; then
 	IUSE+=" neolink"
 	RDEPEND+=" neolink? ( >=media-video/neolink-0.6.3_p20261204 )"
+fi
+# USE=go2rtc: WebRTC and MSE live view through go2rtc (Go2RTCEnabled per
+# monitor, ZM_GO2RTC_PATH in Options > System), built in since 1.37.67. zmc
+# registers each monitor's streams through go2rtc's API, which rewrites its
+# config file; media-video/go2rtc's is writable by its service user.
+IUSE+=" go2rtc"
+RDEPEND+=" go2rtc? ( media-video/go2rtc )"
+# USE=v4l (master only): local cameras go through libv4l2, which converts
+# formats ZoneMinder can't decode (old gspca webcams). Upstream links it when
+# it finds it (f47395b70, PR #9136, 2026-12-24). Other local cameras work
+# without it.
+if [[ ${PV} == 9999 || ${MY_PV_MM} == 1.39 ]]; then
+	IUSE+=" v4l"
+	DEPEND+=" v4l? ( media-libs/libv4l:= )"
+	RDEPEND+=" v4l? ( media-libs/libv4l:= )"
 fi
 # USE=audiomotion (master only): the audio visualization on the Watch,
 # Montage, Event and Monitor pages is drawn by audioMotion-analyzer, which
@@ -370,7 +384,10 @@ src_configure() {
 	# path. Named here so the build host's PATH does not decide it; set
 	# without USE=neolink too, for a neolink installed some other way.
 	if [[ ${PV} == 9999 || ${MY_PV_MM} == 1.39 ]]; then
-		mycmakeargs+=( -DZM_PATH_NEOLINK="${EPREFIX}/usr/bin/neolink" )
+		mycmakeargs+=(
+			-DZM_PATH_NEOLINK="${EPREFIX}/usr/bin/neolink"
+			-DZM_NO_LIBV4L2="$(usex v4l OFF ON)"
+		)
 	fi
 
 	cmake_src_configure
@@ -535,6 +552,20 @@ pkg_postinst() {
 		elog "/etc/zm/conf.d turns it off). 'zmupdate.pl -f' adds ZM_NEOLINK_PORT to Options"
 		elog "if you want to change the port. The neolink service of media-video/neolink is"
 		elog "not needed for this."
+	fi
+
+	if use go2rtc; then
+		elog "USE=go2rtc: start the go2rtc service (media-video/go2rtc) and enable Go2RTC"
+		elog "on each monitor. media-video/go2rtc ships the locked-down config of upstream"
+		elog "PR #9123: API on loopback with a password (local_auth), allow_paths, exec"
+		elog "limited to ffmpeg, RTSP on loopback. go2rtc has no per-stream permissions:"
+		elog "serve /go2rtc/api/ws through the web server behind ZoneMinder's go2rtc_auth"
+		elog "check, the rest of /go2rtc/ to this host only, as in PR #9123's"
+		elog "docs/installationguide/go2rtc.rst (the guide on readthedocs predates it):"
+		elog "  https://github.com/ZoneMinder/zoneminder/pull/9123"
+		elog "ZM_GO2RTC_PATH in Options > System is the address browsers use, with go2rtc's"
+		elog "user and password for zmc: https://go2rtc:<password>@<zm host>/go2rtc/api"
+		elog "The password is in /etc/go2rtc/credentials/GO2RTC_API_PASSWORD."
 	fi
 
 	if use apiv2-php || use apiv3; then
