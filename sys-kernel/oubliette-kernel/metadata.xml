@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>nic@boet.cc</email>
+		<name>Nic Boet</name>
+	</maintainer>
+	<longdescription>
+		Fork of sys-kernel/gentoo-kernel, to run a new kernel series before
+		::gentoo has it. amd64 only. Installs as x.y.z-oubliette-dist, beside
+		any gentoo-kernel.
+	</longdescription>
+	<use>
+		<flag name="hardened">Use selection of hardening options recommended by Kernel Self Protection Project</flag>
+		<flag name="initramfs">Build initramfs along with the kernel.</flag>
+	</use>
+	<upstream>
+		<remote-id type="cpe">cpe:/o:linux:linux_kernel</remote-id>
+	</upstream>
+</pkgmetadata>
