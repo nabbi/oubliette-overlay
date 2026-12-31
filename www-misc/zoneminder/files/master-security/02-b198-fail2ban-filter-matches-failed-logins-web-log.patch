@@ -1,0 +1,451 @@
+Pending upstream fix: B198 fail2ban filter matches failed logins; web log address and lines
+Not in upstream master yet; drop it here once it is.
+
+diff --git a/docs/userguide/options/options_system.rst b/docs/userguide/options/options_system.rst
+index 9527c8cb2..3d017a76b 100644
+--- a/docs/userguide/options/options_system.rst
++++ b/docs/userguide/options/options_system.rst
+@@ -26,7 +26,7 @@ AUTH_HASH_SECRET - When ZoneMinder is running in hashed authenticated mode it is
+ 
+ AUTH_HASH_IPS - When ZoneMinder is running in hashed authenticated mode it can optionally include the requesting IP address in the resultant hash. This adds an extra level of security as only requests from that address may use that authentication key. However in some circumstances, such as access over mobile networks, the requesting address can change for each request which will cause most requests to fail. This option allows you to control whether IP addresses are included in the authentication hash on your system. If you experience intermittent problems with authentication, switching this option off may help. It is recommended you keep this off if you use mobile apps like zmNinja over mobile carrier networks - several APNs change the IP very frequently which may result in authentication failures.
+ 
+-AUTH_TRUSTED_PROXIES - A comma or space separated list of the exact IP addresses of reverse proxies in front of ZoneMinder, for example ``127.0.0.1``. The X-Forwarded-For header is only used to determine the client address bound into the hash by ``AUTH_HASH_IPS`` when the request comes directly from one of these addresses, and is then read from the right, skipping listed proxies, so values a client adds itself are ignored. When empty (the default) the header is ignored and the connecting address is used. If you enable ``AUTH_HASH_IPS`` behind a reverse proxy, list the proxy here, otherwise every client appears to come from the proxy's address.
++AUTH_TRUSTED_PROXIES - A comma or space separated list of the exact IP addresses of reverse proxies in front of ZoneMinder, for example ``127.0.0.1``. The X-Forwarded-For header is used to determine the client address, as bound into the hash by ``AUTH_HASH_IPS`` and as written to the web log and the audit log, only when the request comes directly from one of these addresses, and is then read from the right, skipping listed proxies, so values a client adds itself are ignored. When empty (the default) the header is ignored and the connecting address is used. If you enable ``AUTH_HASH_IPS`` behind a reverse proxy, list the proxy here, otherwise every client appears to come from the proxy's address. The logs name the proxy's address too until it is listed.
+ 
+ AUTH_HASH_TTL - Time in hours before ZM auth will expire. It is also how long an API access token lasts. The default has traditionally been 2 hours. A new hash will automatically be regenerated at half this value.
+ 
+diff --git a/misc/fail2ban.rules b/misc/fail2ban.rules
+index d2b4b3915..aac074be1 100644
+--- a/misc/fail2ban.rules
++++ b/misc/fail2ban.rules
+@@ -33,6 +33,9 @@ logpath = /var/log/zm/web_php.log
+ # Example pattern ZM > 1.34 with ZM Options Tab setting DATETIME_FORMAT_PATTERN = yyyy/MM/dd HH:mm:ss
+ #pattern=2022/08/18 18:26:02.873802 web_php[918957].ERR [192.168.0.181] [Could not retrieve user test details] at /usr/share/zoneminder/www/includes/auth.php line 312
+ 
++# Example pattern ZM >= 1.38.1 with the same setting, a wrong user name or password
++#pattern=2026/12/30 21:05:06.860321 web_php[19074].WAR [172.16.12.1] [Invalid username or password] at includes/auth.php line 1014
++
+ 
+ [INCLUDES]
+ before = apache-common.conf
+@@ -45,7 +48,17 @@ before = apache-common.conf
+ #failregex = ^%(_apache_error_client)s WAR \[Login denied for user "[^"]*"\]
+ 
+ #Uncomment the below regex for use with ZM > 1.34
+-failregex = ^\s*web_php\[\d+\]\.ERR \[<HOST>\] \[(?:Could not retrieve user|Login denied for user) \S+
++# The date at the start of a line must be one fail2ban recognises: set
++# DATETIME_FORMAT_PATTERN to yyyy/MM/dd HH:mm:ss in ZoneMinder's options. With
++# the default pattern this filter matches nothing.
++# Only web_php.log is read: logins to the web interface and the API. Not
++# covered: logins sent to zms, which are logged elsewhere.
++# LOG_LEVEL_FILE must include warnings (the default does).
++# A failed password login logs "Invalid username or password" (since 1.38.1;
++# "Login denied for user" before) as a warning (since 1.36.63 and 1.37.61; an
++# error before). A token for a user that no longer exists logs the error
++# "Could not retrieve user".
++failregex = ^\s*web_php\[\d+\]\.(?:ERR|WAR) \[<HOST>\] \[(?:Invalid username or password\]|Could not retrieve user \S+|Login denied for user \S+)
+ 
+ #Dateformate patterns :
+ 
+@@ -57,6 +70,13 @@ failregex = ^\s*web_php\[\d+\]\.ERR \[<HOST>\] \[(?:Could not retrieve user|Logi
+ ignoreregex =
+ 
+ # Notes:
++# The address in the log is the connecting address. Behind a reverse proxy
++# that is the proxy, and banning it locks everyone out: list the proxy's
++# exact address in the ZM_AUTH_TRUSTED_PROXIES option, which is empty by
++# default, so the client's address is logged. Do not use this filter where
++# a client can choose that address: on ZoneMinder versions that log the
++# X-Forwarded-For header as sent, or behind a listed proxy that passes on
++# the client's header without adding to it.
+ # Set the DATETIME_FORMAT_PATTERN to yyyy/MM/dd HH:mm:ss within Zoneminder Options Tab
+ #
+ # Author: Clipo
+diff --git a/scripts/ZoneMinder/lib/ZoneMinder/ConfigData.pm.in b/scripts/ZoneMinder/lib/ZoneMinder/ConfigData.pm.in
+index 4c9a3f0a7..de8b42e5b 100644
+--- a/scripts/ZoneMinder/lib/ZoneMinder/ConfigData.pm.in
++++ b/scripts/ZoneMinder/lib/ZoneMinder/ConfigData.pm.in
+@@ -417,16 +417,18 @@ our @options = (
+     help        => q`
+       A comma or space separated list of the exact IP addresses of
+       reverse proxies in front of ZoneMinder, for example 127.0.0.1.
+-      X-Forwarded-For is only used to determine the client address,
+-      as bound into the authentication hash by ZM_AUTH_HASH_IPS, when
+-      the request arrives directly from one of these addresses. The
++      X-Forwarded-For is used to determine the client address, as
++      bound into the authentication hash by ZM_AUTH_HASH_IPS and as
++      written to the web log and the audit log, only when the
++      request arrives directly from one of these addresses. The
+       header is then read from the right, skipping any listed proxies,
+       so values a client adds itself are not used. When empty, the
+       default, the header is ignored and the connecting address is
+       always used; a client could otherwise choose the address its
+       hash is bound to. If ZM_AUTH_HASH_IPS is on behind a reverse
+       proxy, list the proxy here or every client will appear to come
+-      from the proxy address.
++      from the proxy address. The logs name the proxy address too
++      until it is listed.
+       `,
+     type        => $types{string},
+     category    => 'auth',
+diff --git a/tests/php/test_fail2ban_filter.php b/tests/php/test_fail2ban_filter.php
+new file mode 100644
+index 000000000..cfb2234fe
+--- /dev/null
++++ b/tests/php/test_fail2ban_filter.php
+@@ -0,0 +1,81 @@
++<?php
++// Tests that the fail2ban filter in misc/fail2ban.rules matches the line a
++// failed login writes to web_php.log, in the format Logger::logPrint() gives
++// it, and that text from a request cannot add such a line: logOneLine()
++// (log_redact.php) keeps an entry on one line.
++//
++// The filter is tried the way fail2ban applies it: the timestamp is removed
++// from the line first and <HOST> stands for an address.
++//
++// Run: php tests/php/test_fail2ban_filter.php   (from the repo root)
++
++$root = realpath(__DIR__.'/../..');
++$failed = 0;
++$passed = 0;
++function check($what, $got, $want) {
++  global $failed, $passed;
++  if ($got === $want) {
++    $passed++;
++  } else {
++    $failed++;
++    echo "FAIL $what: expected ".var_export($want, true).', got '.var_export($got, true)."\n";
++  }
++}
++
++$rules = file_get_contents($root.'/misc/fail2ban.rules');
++check('one active failregex', preg_match_all('/^failregex\s*=\s*(.+)$/m', $rules, $m), 1);
++$regex = '/'.str_replace(array('/', '<HOST>'), array('\/', '(?P<host>[0-9A-Fa-f:.]+)'), trim($m[1][0])).'/';
++
++function banned($regex, $line) {
++  // fail2ban cuts the date it recognised out of the line before matching.
++  $line = preg_replace('/^\S+ \S+ /', ' ', $line);
++  return preg_match($regex, $line, $m) ? $m['host'] : null;
++}
++
++// The text is the one validateUser() returns for a wrong name or password;
++// the login code logs it as a warning.
++$text = 'Invalid username or password';
++$code = 'WAR';
++check('auth.php still returns that text', strpos(file_get_contents($root.'/web/includes/auth.php'), "array(false, '$text')") !== false, true);
++check('a wrong user name or password',
++  banned($regex, "2026/12/30 21:05:06.860321 web_php[19074].$code [192.0.2.7] [$text] at includes/auth.php line 1014"),
++  '192.0.2.7');
++check('an IPv6 client',
++  banned($regex, "2026/12/30 21:05:06.860321 web_php[19074].$code [2001:db8::7] [$text] at includes/auth.php line 1014"),
++  '2001:db8::7');
++check('a token for a user that is gone',
++  banned($regex, '2026/12/30 18:26:02.873802 web_php[918957].ERR [192.0.2.7] [Could not retrieve user test details] at includes/auth.php line 425'),
++  '192.0.2.7');
++check('the line of older versions',
++  banned($regex, '2022/08/18 18:26:02.873802 web_php[918957].ERR [192.0.2.7] [Login denied for user "test"] at includes/auth.php line 312'),
++  '192.0.2.7');
++check('another warning is not a failed login',
++  banned($regex, '2026/12/30 18:26:02.873802 web_php[918957].WAR [192.0.2.7] [Unable to find monitor 5] at includes/actions/monitor.php line 40'),
++  null);
++check('the text inside another message does not count',
++  banned($regex, '2026/12/30 18:26:02.873802 web_php[918957].WAR [192.0.2.7] [Bad name: web_php[1].WAR [198.51.100.9] [Invalid username or password]] at x.php line 1'),
++  null);
++
++// index.php logs an unknown skin name from the request before any login. With
++// a line break in it, the rest would be a line of its own in the file, and
++// here one that names an address to ban.
++require_once $root.'/web/includes/log_redact.php';
++$forged = "x\n2026/12/30 21:05:07.000000 web_php[1].WAR [198.51.100.9] [Invalid username or password]";
++$entry = '2026/12/30 21:05:07.019581 web_php[19074].ERR [192.0.2.7] ['."Invalid skin '$forged' setting to classic".'] at index.php line 77';
++$hosts = array();
++foreach (explode("\n", ZM\logOneLine($entry)) as $line) {
++  $host = banned($regex, $line);
++  if ($host !== null) $hosts[] = $host;
++}
++check('a line break in a logged value adds no line that matches', $hosts, array());
++check('line breaks are kept readable', ZM\logOneLine("a\r\nb"), 'a\r\nb');
++
++// A forwarded address the logger adds after the entry is not the one banned.
++check('an unverified X-Forwarded-For after the entry is not matched',
++  banned($regex, "2026/12/30 21:05:06.860321 web_php[19074].$code [192.0.2.7] [$text] at includes/auth.php line 1014 xff='198.51.100.9'"),
++  '192.0.2.7');
++// That the logger passes its lines through logOneLine() is not tested here:
++// logPrint() needs the configuration and a database.
++
++echo "\n$passed passed, $failed failed\n";
++exit($failed ? 1 : 0);
+diff --git a/tests/php/test_login_failure_logged.php b/tests/php/test_login_failure_logged.php
+new file mode 100644
+index 000000000..035e44b2a
+--- /dev/null
++++ b/tests/php/test_login_failure_logged.php
+@@ -0,0 +1,31 @@
++<?php
++// logLoginFailure() from web/includes/auth.php: a failed password login is
++// logged once per name and password in a request, however many of the request
++// login, the API's second check and the API's error page see it.
++// The function is lifted from the source, as auth.php needs a database.
++namespace ZM {
++  $GLOBALS['warnings'] = array();
++  function Warning($message) { $GLOBALS['warnings'][] = $message; }
++}
++namespace {
++  $src = file_get_contents(__DIR__.'/../../web/includes/auth.php');
++  if (!preg_match('/^function logLoginFailure\(.*?^}/ms', $src, $m)) { echo "FAIL function not found\n"; exit(1); }
++  eval($m[0]);
++  $pass = 0; $fail = 0;
++  function check($what, $got, $want) {
++    global $pass, $fail;
++    if ($got === $want) { $pass++; } else { $fail++; echo "FAIL $what: got ".var_export($got, true)."\n"; }
++  }
++  logLoginFailure('admin', 'guess', 'Invalid username or password');
++  check('a failure is logged, with its text', $GLOBALS['warnings'], array('Invalid username or password'));
++  logLoginFailure('admin', 'guess', 'Invalid username or password');
++  check('the same pair is not logged again', count($GLOBALS['warnings']), 1);
++  logLoginFailure('admin', 'guess2', 'Invalid username or password');
++  check('another password is', count($GLOBALS['warnings']), 2);
++  logLoginFailure('admin2', 'guess', 'Invalid username or password');
++  check('another name is', count($GLOBALS['warnings']), 3);
++  logLoginFailure('adming', 'uess', 'Invalid username or password');
++  check('name and password are not run together', count($GLOBALS['warnings']), 4);
++  echo "$pass passed, $fail failed\n";
++  exit($fail ? 1 : 0);
++}
+diff --git a/tests/php/test_remote_addr.php b/tests/php/test_remote_addr.php
+index 5eae3eab3..6e5ec4df8 100644
+--- a/tests/php/test_remote_addr.php
++++ b/tests/php/test_remote_addr.php
+@@ -146,6 +146,22 @@ check('login drops its timestamp too',
+ check('login binds to the address it came from',
+   $_SESSION['remoteAddr'], '172.16.0.3');
+ 
++// ---- unverifiedForwardedFor() ----
++// What the logs show beside the address when the header was not used.
++
++$_SERVER = array('REMOTE_ADDR' => '203.0.113.9');
++check('no header: nothing to show', unverifiedForwardedFor(''), '');
++$_SERVER = array('REMOTE_ADDR' => '203.0.113.9', 'HTTP_X_FORWARDED_FOR' => '192.168.1.55, 2001:db8::7');
++check('a header from an unlisted sender is shown', unverifiedForwardedFor(''), '192.168.1.55, 2001:db8::7');
++$_SERVER = array('REMOTE_ADDR' => '10.0.0.1', 'HTTP_X_FORWARDED_FOR' => '192.168.1.55');
++check('a header a trusted proxy sent is the address already', unverifiedForwardedFor('10.0.0.1'), '');
++$_SERVER = array('REMOTE_ADDR' => '203.0.113.9', 'HTTP_X_FORWARDED_FOR' => "1.2.3.4' from=5.6.7.8\n[x]");
++check('other characters are replaced', unverifiedForwardedFor(''), '1.2.3.4? f????5.6.7.8????');
++$_SERVER = array('REMOTE_ADDR' => '203.0.113.9', 'HTTP_X_FORWARDED_FOR' => str_repeat('1.1.1.1, ', 40).'203.0.113.5');
++$shown = unverifiedForwardedFor('');
++check('a long header is cut to 128', strlen($shown), 128);
++check('and keeps its right end, which the nearest proxy added', substr($shown, -13), ', 203.0.113.5');
++
+ echo "\n$passes passed, $failures failed\n";
+ ob_end_flush();
+ exit($failures ? 1 : 0);
+diff --git a/web/api/app/Controller/AppController.php b/web/api/app/Controller/AppController.php
+index 2dcb8aef6..0f3145a33 100644
+--- a/web/api/app/Controller/AppController.php
++++ b/web/api/app/Controller/AppController.php
+@@ -85,6 +85,9 @@ class AppController extends Controller {
+           $user = $ret[0];
+           $retstatus = $ret[1];
+           if ( !$user ) {
++            # zm_authenticate_request() does not see this name and password
++            # next to token= or auth=, in data[user], or in a PUT body.
++            logLoginFailure($username, $password, $retstatus);
+             throw new UnauthorizedException(__($retstatus));
+             return;
+           } 
+diff --git a/web/includes/Network.php b/web/includes/Network.php
+index 6bf738012..22806f753 100644
+--- a/web/includes/Network.php
++++ b/web/includes/Network.php
+@@ -42,6 +42,23 @@ function getRemoteAddr($trustedProxies=null) {
+   // Every hop is a trusted proxy; the left-most is the origin.
+   return count($hops) ? $hops[0] : $remoteAddr;
+ }
++
++// The X-Forwarded-For header of a request whose address getRemoteAddr() did
++// not take from it: the sender is not a trusted proxy, so the value is
++// whatever the client wrote. For log lines only, beside the address and
++// marked as such, so an install behind a proxy that is not listed can still
++// see what the proxy passed on. Characters an address list does not have are
++// replaced, and only the last 128 are kept: proxies append, so the right end
++// is what the nearest proxy added and the left end what the client wrote.
++// '' when there is no header or it was used.
++// $trustedProxies is as for getRemoteAddr().
++function unverifiedForwardedFor($trustedProxies=null) {
++  $header = $_SERVER['HTTP_X_FORWARDED_FOR'] ?? '';
++  if ($header === '') return '';
++  if (getRemoteAddr($trustedProxies) !== ($_SERVER['REMOTE_ADDR'] ?? '')) return '';
++  return preg_replace('/[^0-9A-Fa-f:., ]/', '?', substr($header, -128));
++}
++
+ // Return the request's Origin if it may make credentialed cross-origin calls,
+ // else ''. Allowed are pages on a server listed in the Servers table, matched
+ // by its Hostname or Name, or, on a single server using streaming ports
+diff --git a/web/includes/actions/logout.php b/web/includes/actions/logout.php
+index cc9674dbc..7c367cf9c 100644
+--- a/web/includes/actions/logout.php
++++ b/web/includes/actions/logout.php
+@@ -20,7 +20,8 @@
+ 
+ 
+ if ( $action == 'logout' ) {
+-  ZM\Audit("user=".($user ? $user->Username() : 'unknown')." action=logout id=".($user ? $user->Id() : 0)." from=".($_SERVER['REMOTE_ADDR'] ?? 'local'));
++  ZM\Audit("user=".($user ? $user->Username() : 'unknown')." action=logout id=".($user ? $user->Id() : 0)." from=".(getRemoteAddr() ?: 'local')
++    .((($xff = unverifiedForwardedFor()) !== '') ? " xff='".$xff."'" : ''));
+   userLogout();
+   $view = 'login';
+ } elseif ( $action == 'config' ) {
+diff --git a/web/includes/auth.php b/web/includes/auth.php
+index e8703b272..6fcf8117e 100644
+--- a/web/includes/auth.php
++++ b/web/includes/auth.php
+@@ -960,6 +960,18 @@ function zmuCredentials($password = null) {
+   return $credentials;
+ }
+ 
++// Logs a failed password login, once per name and password in a request. The
++// API checks user= and pass= a second time, from places
++// zm_authenticate_request() does not read, and its error page runs both
++// checks again: each failure is one line for a log reader such as fail2ban.
++function logLoginFailure($name, $password, $text) {
++  static $logged = array();
++  $key = $name."\0".$password;
++  if (isset($logged[$key])) return;
++  $logged[$key] = true;
++  ZM\Warning($text);
++}
++
+ // Authenticate the current request and populate the global $user.
+ //
+ // This used to run at file scope, so merely including auth.php authenticated
+@@ -1030,7 +1042,7 @@ function zm_authenticate_request() {
+         # The shortened versions are used in auth_relay = PLAIN
+         $ret = validateUser($requestUser, $requestPass);
+         if (!$ret[0]) {
+-          ZM\Warning($ret[1]);
++          logLoginFailure($requestUser, $requestPass, $ret[1]);
+           $user = null; // null, not unset: in a function unset() drops only the local binding
+           return;
+         }
+@@ -1043,7 +1055,7 @@ function zm_authenticate_request() {
+         # replaces it first; anywhere else it is refused like a wrong one.
+         $mustReplaceDefault = (!$ret[0] and isset($ret[2]) and (requestString('action') === 'login'));
+         if (!$ret[0] and !$mustReplaceDefault) {
+-          ZM\Warning($ret[1]);
++          logLoginFailure($requestUsername, $requestPassword, $ret[1]);
+           $user = null; // null, not unset: in a function unset() drops only the local binding
+           return;
+         }
+diff --git a/web/includes/log_redact.php b/web/includes/log_redact.php
+index 91ef318da..f0885facd 100644
+--- a/web/includes/log_redact.php
++++ b/web/includes/log_redact.php
+@@ -23,6 +23,15 @@
+ 
+ namespace ZM;
+ 
++// A log message as one line, for the log file, syslog and the web server
++// log: a carriage return or line feed inside it becomes the two characters
++// \r or \n. Tools that read the file line by line (fail2ban) would otherwise
++// take the text after a line break, which may come from the request, for a
++// separate entry.
++function logOneLine($message) {
++  return strtr($message, array("\r" => '\\r', "\n" => '\\n'));
++}
++
+ // A short, non-reversible tag for a credential such as an auth hash, a token
+ // or a session id: "fp:" plus the first 8 hex digits of its SHA-256. Lets log
+ // lines be matched up (zms and zm_rtsp_server log the same tag through
+diff --git a/web/includes/logger.php b/web/includes/logger.php
+index 6139d79d9..b957c03fc 100644
+--- a/web/includes/logger.php
++++ b/web/includes/logger.php
+@@ -4,6 +4,7 @@ namespace ZM;
+ use PDOException;
+ require_once('config.php');
+ require_once(__DIR__.'/log_redact.php');
++require_once(__DIR__.'/Network.php');
+ 
+ class Logger {
+   private static ?self $instance = null;
+@@ -372,9 +373,12 @@ class Logger {
+ 
+     global $dateTimeFormatter;
+     $time = gettimeofday();
++    // The client address is getRemoteAddr()'s: X-Forwarded-For is whatever the
++    // client sent unless a trusted proxy passed it on, and tools that act on
++    // this address, fail2ban for one, would ban whoever the client names.
+     $message = sprintf('%s.%06d %s[%d].%s [%s] [%s]',
+       $dateTimeFormatter->format($time['sec']), $time['usec'],
+-      $this->id, getmypid(), $code, (!empty($_SERVER['HTTP_X_FORWARDED_FOR']) ? $_SERVER['HTTP_X_FORWARDED_FOR'] : $_SERVER['REMOTE_ADDR']), $string);
++      $this->id, getmypid(), $code, \getRemoteAddr(), $string);
+ 
+     if ( is_null($file) ) {
+       if ( $this->useErrorLog || ($this->databaseLevel > self::NOLOG) ) {
+@@ -392,6 +396,12 @@ class Logger {
+     if ( $this->useErrorLog ) {
+       $message .= ' at '.$file.' line '.$line;
+     }
++    // What an unlisted sender put in X-Forwarded-For, after the entry and
++    // never in the address field: unverified, but all a proxied install that
++    // has not listed its proxy has of the client. An audit entry has it in
++    // its own text (AuditAction()), so the Logs table keeps it too.
++    $xff = ($level == self::AUDIT) ? '' : \unverifiedForwardedFor();
++    if ( $xff !== '' ) $message .= " xff='".$xff."'";
+ 
+     if ( $level <= $this->termLevel ) {
+       if ( $this->hasTerm ) {
+@@ -402,15 +412,18 @@ class Logger {
+       }
+     }
+ 
++    // A message can carry text from the request. Left as it is, a line break
++    // in it starts a new line in the file that reads like an entry of its own.
++    $file_message = logOneLine($message);
+     if ( $level <= $this->fileLevel ) {
+       if ( $this->useErrorLog ) {
+-        if ( !error_log($message."\n", 3, $this->logPath.'/'.$this->logFile) ) {
++        if ( !error_log($file_message."\n", 3, $this->logPath.'/'.$this->logFile) ) {
+           $error = error_get_last();
+           $this->fileLevel = self::NOLOG;
+           Error("Can't write to log file '".$this->logFile."': ".$error['message'].' @ '.$error['file'].'/'.$error['line'], E_USER_ERROR);
+         }
+       } else if ( $this->logFd ) {
+-        fprintf($this->logFd, $message."\n");
++        fprintf($this->logFd, $file_message."\n");
+       } else {
+         $this->fileLevel = self::NOLOG;
+         Error('No logFd but have fileLevel logging!?');
+@@ -418,7 +431,7 @@ class Logger {
+     }
+ 
+     if ( $level <= $this->syslogLevel )
+-      syslog(self::$syslogPriorities[$level], $message);
++      syslog(self::$syslogPriorities[$level], $file_message);
+ 
+     $message = $code.' ['.$string.']';
+     if ( $level <= $this->databaseLevel ) {
+@@ -443,7 +456,7 @@ class Logger {
+     // This has to be last as trigger_error can be fatal
+     if ( $level <= $this->weblogLevel ) {
+       if ( $this->useErrorLog ) {
+-        error_log($message, 0);
++        error_log(logOneLine($message), 0);
+       } else {
+         trigger_error($message, self::$phpErrorLevels[$level]);
+       }
+@@ -525,9 +538,11 @@ function Audit($string) {
+ function AuditAction($action, $target_type, $target_id, $details) {
+   global $user;
+   $username = $user ? $user->Username() : 'system';
+-  $ip = !empty($_SERVER['HTTP_X_FORWARDED_FOR'])
+-    ? $_SERVER['HTTP_X_FORWARDED_FOR']
+-    : ($_SERVER['REMOTE_ADDR'] ?? 'local');
++  // Not the X-Forwarded-For header as sent: see Logger::logPrint().
++  $ip = \getRemoteAddr();
++  if ($ip === '') $ip = 'local';
++  $xff = \unverifiedForwardedFor();
++  if ($xff !== '') $ip .= " xff='".$xff."'";
+   Audit("user=$username action=$action target=$target_type"
+     ." id=$target_id details=\"$details\" from=$ip");
+ }

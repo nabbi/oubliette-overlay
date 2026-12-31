@@ -1,6 +1,6 @@
 #!/bin/sh
-# Rebuilds www-misc/zoneminder/files/master-security: our pending security
-# fixes, one patch each, for the master ebuilds (9999 and the 1.39 snapshots).
+# Rebuilds www-misc/zoneminder/files/master-security: our fixes that are
+# open upstream (security and others), one patch each, for the master ebuilds (9999 and the 1.39 snapshots).
 # The fixes listed in OURS_LIST are merged in order onto the commit the
 # newest master snapshot pins (or BASE), and each merge becomes one patch, so
 # they apply in sequence. Patches are named after the list's comments; the
@@ -12,6 +12,8 @@
 # OURS_LIST: one ref per line, # comments (default: zm-holodeck's
 #   tools/combos/ours.txt); ghsa-<id> is advisory-fix-1 of the private fork
 #   ZoneMinder/zoneminder-ghsa-<id> (git over SSH), pr-<N> an upstream PR.
+# SKIP: refs of the list to leave out, space separated (a fix that takes a
+#   schema version upstream has not given it yet, say).
 # Then checks that the patches also apply to master's head (9999).
 set -eu
 
@@ -30,6 +32,9 @@ base=${BASE:-$(sed -n 's/^	MY_ZM_COMMIT="\(.*\)"/\1/p' "$snap")}
 [ -d "$w" ] || git clone -q https://github.com/ZoneMinder/zoneminder "$w"
 git -C "$w" fetch -q origin master
 refs=$(sed -e 's/#.*//' "$list" | tr -s ' \t' '\n' | grep .)
+for r in ${SKIP:-}; do
+	refs=$(echo "$refs" | grep -vx "$r") || { echo "nothing left after SKIP" >&2; exit 1; }
+done
 for r in $refs; do
 	case $r in
 	ghsa-*) git -C "$w" fetch -q "git@github.com:ZoneMinder/zoneminder-$r.git" "+refs/heads/advisory-fix-1:refs/heads/$r" ;;
@@ -52,11 +57,12 @@ i=0
 for m in $(git -C "$w" rev-list --first-parent --reverse "$base..master-security"); do
 	i=$((i + 1))
 	r=$(git -C "$w" log -1 --format=%s "$m" | sed 's/^merge //')
+	git -C "$w" diff --quiet "$m^1" "$m" && { echo "$r changes nothing on the fixes before it: merged upstream? drop it from $list" >&2; exit 1; }
 	desc=$(grep "^$r" "$list" | sed 's/[^#]*# *//')
 	slug=$(echo "$desc" | sed -E 's/\(.*\)//; s/[^A-Za-z0-9]+/-/g; s/^-|-$//g' | tr 'A-Z' 'a-z' | cut -c1-50)
 	f=$(printf '%02d-%s.patch' "$i" "$slug")
 	{
-		echo "Pending security fix: $desc"
+		echo "Pending upstream fix: $desc"
 		echo "Not in upstream master yet; drop it here once it is."
 		echo
 		git -C "$w" diff "$m^1" "$m"

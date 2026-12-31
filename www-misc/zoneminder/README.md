@@ -82,8 +82,8 @@ Remove that file for any other series.
 | 1.36 live | `=www-misc/zoneminder-1.36.9999::oubliette **` |
 
 Live ebuilds build the branch head on every rebuild. A snapshot pins one master
-commit (`1.39.64_pre20261229`). To hold a host at a snapshot, name it in full:
-`~www-misc/zoneminder-1.39.64_pre20261229::oubliette **`.
+commit (`1.39.65_pre20261231`). To hold a host at a snapshot, name it in full:
+`~www-misc/zoneminder-1.39.65_pre20261231::oubliette **`.
 
 Database migrations only go forward. Back up the database before moving to a
 newer series; going back means restoring that backup.
@@ -93,9 +93,14 @@ newer series; going back means restoring that backup.
 - **Snapshots:** `scripts/snapshot.sh zoneminder [date|commit]` copies the 9999
   ebuild, pins the commit and submodules, and refreshes the Manifest. Keep the
   last two or three.
-- **Security patches:** `files/master-security` holds unmerged security fixes,
-  applied by the master ebuilds only. Rebuild the set with
-  `scripts/security-patches.sh`. It is empty as of 2026-11-08.
+- **Pending patches:** `files/master-security` holds our fixes that are open
+  upstream, applied by the master ebuilds only. Rebuild the set with
+  `scripts/security-patches.sh` after each snapshot; a fix that has merged
+  stops the script until it is off the list. As of 2026-12-31 it carries
+  upstream PRs #9367 (an unknown user's password is checked against a dummy
+  hash) and #9369 (the fail2ban filter matches failed logins again). #9371
+  (login throttle) is left out until it merges: it adds a database update
+  under a version number upstream has not given it yet.
 - **zm-php-api pin:** bump `ZM_PHP_API_PV` in 9999, the release ebuild and the
   snapshots. Then regenerate the Manifest, revision-bump, and copy 9999 over
   1.38.9999 (they are the same file).

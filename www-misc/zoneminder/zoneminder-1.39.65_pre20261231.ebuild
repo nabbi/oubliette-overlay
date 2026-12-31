@@ -27,7 +27,7 @@ if [[ ${PV} == 9999 || ${MY_PV_P} == 9999 ]]; then
 else
 	# Snapshot ebuilds (<version.txt>_pre<commit date>, scripts/snapshot.sh)
 	# take an untagged upstream commit, MY_ZM_COMMIT; releases take the tag.
-	MY_ZM_COMMIT="f47395b70d9301694da5e79db83dd20bf41e779b"
+	MY_ZM_COMMIT="e08deb19469b2bb59478a852d3395421d7ffb973"
 
 	# Portage normally handles the pinned submodule releases fine,
 	# however upstream had multiple regressions from accidentally touching them,
