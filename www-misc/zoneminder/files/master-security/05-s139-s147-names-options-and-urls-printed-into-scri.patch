@@ -1,0 +1,645 @@
+Pending upstream fix: S139, S147 names, options and URLs printed into scripts are encoded
+Not in upstream master yet; drop it here once it is.
+
+diff --git a/tests/php/fixtures/json_for_script.php b/tests/php/fixtures/json_for_script.php
+new file mode 100644
+index 000000000..c60692587
+--- /dev/null
++++ b/tests/php/fixtures/json_for_script.php
+@@ -0,0 +1,7 @@
++<?php
++// jsonForScript() as web/includes/functions.php defines it, for a test that evaluates a
++// views/js/*.js.php without loading the rest of functions.php.
++preg_match('/^function jsonForScript\(.*?^}/ms',
++  file_get_contents(__DIR__.'/../../../web/includes/functions.php'), $json_for_script);
++eval($json_for_script[0]);
++unset($json_for_script);
+diff --git a/tests/php/test_event_js_null_counters.php b/tests/php/test_event_js_null_counters.php
+index b41a4841d..c5480bf5c 100644
+--- a/tests/php/test_event_js_null_counters.php
++++ b/tests/php/test_event_js_null_counters.php
+@@ -26,6 +26,7 @@ define('ZM_WEB_LIST_THUMB_WIDTH', 100);
+ define('ZM_WEB_LIST_THUMB_HEIGHT', 75);
+ function validJsStr($v) { return is_null($v) ? '' : strip_tags(addslashes($v)); }
+ function validHtmlStr($v) { return is_null($v) ? '' : htmlspecialchars($v, ENT_QUOTES); }
++require_once __DIR__.'/fixtures/json_for_script.php';
+ function translate($s) { return $s; }
+ function canStreamNative() { return true; }
+ function human_filesize($v) { return is_null($v) ? '' : (string)$v; }
+diff --git a/tests/php/test_event_js_storage_name.php b/tests/php/test_event_js_storage_name.php
+index 8a9a52aa4..19604a692 100644
+--- a/tests/php/test_event_js_storage_name.php
++++ b/tests/php/test_event_js_storage_name.php
+@@ -23,6 +23,7 @@ define('ZM_WEB_LIST_THUMB_WIDTH', 100);
+ define('ZM_WEB_LIST_THUMB_HEIGHT', 75);
+ function validJsStr($v) { return is_null($v) ? '' : strip_tags(addslashes($v)); }
+ function validHtmlStr($v) { return is_null($v) ? '' : htmlspecialchars($v, ENT_QUOTES); }
++require_once __DIR__.'/fixtures/json_for_script.php';
+ function translate($s) { return $s; }
+ function canStreamNative() { return true; }
+ function human_filesize($v) { return (string)$v; }
+@@ -34,7 +35,7 @@ class FakeName {
+   public function UrlToIndex() { return 'https://zm.example/zm/index.php'; }
+ }
+ class FakeFormatter {
+-  public function format($t) { return 'formatted'; }
++  public function format($t) { return "12 o'clock </script>"; }
+ }
+ class FakeEvent {
+   public $Archived = 0;
+@@ -79,7 +80,7 @@ class FakeMonitor {
+ 
+ // The eventData.Storage the page script carries for these storage names, decoded
+ // the way the browser reads the JavaScript literal.
+-function storageInPage($storage, $secondary) {
++function eventScript($storage, $secondary) {
+   global $dateTimeFormatter, $connkey, $Event, $monitor, $filterQuery, $sortQuery, $rates, $rate, $scale, $streamMode, $popup;
+   $dateTimeFormatter = new FakeFormatter();
+   $connkey = 1234;
+@@ -94,7 +95,10 @@ function storageInPage($storage, $secondary) {
+   $popup = 0;
+   ob_start();
+   require __DIR__.'/../../web/skins/classic/views/js/event.js.php';
+-  $js = ob_get_clean();
++  return ob_get_clean();
++}
++function storageInPage($storage, $secondary) {
++  $js = eventScript($storage, $secondary);
+   if (!preg_match('/^\s*Storage: (.*),$/m', $js, $m)) return null;
+   $lit = $m[1];
+   if ($lit[0] == "'") {
+@@ -110,4 +114,11 @@ check("trailing backslash", storageInPage('disk\\', null), 'disk\\');
+ check("primary and secondary", storageInPage("Joe's", 'R&D'), "Joe's, R&D");
+ check("plain name", storageInPage('Default', null), 'Default');
+ 
++// ZM_DATETIME_FORMAT_PATTERN is free text: hh 'o''clock' prints an apostrophe.
++$js = eventScript('Default', null);
++foreach (array('Start', 'End') as $which) {
++  preg_match("/^\s*{$which}DateTimeFormatted: (.*),$/m", $js, $m);
++  check("$which time with an apostrophe and a tag", json_decode($m[1] ?? 'null'), "12 o'clock </script>");
++}
++
+ exit($failures ? 1 : 0);
+diff --git a/tests/php/test_filter_js_hides_credentials.php b/tests/php/test_filter_js_hides_credentials.php
+index 3a7b3d497..842ce7d6e 100644
+--- a/tests/php/test_filter_js_hides_credentials.php
++++ b/tests/php/test_filter_js_hides_credentials.php
+@@ -16,6 +16,7 @@ function check($name, $got, $want) {
+ }
+ 
+ function validJsStr($s) { return $s; }
++require_once __DIR__.'/fixtures/json_for_script.php';
+ function translate($s) { return $s; }
+ 
+ class FakeMonitor {
+@@ -41,7 +42,7 @@ class FakeStorage {
+ 
+ class FakeFilter implements JsonSerializable {
+   public function Id() { return 7; }
+-  public function jsonSerialize(): mixed { return array('Id' => 7); }
++  public function jsonSerialize(): mixed { return array('Id' => 7, 'Name' => '<!--<script>'); }
+ }
+ 
+ $root = isset($argv[1]) ? $argv[1] : __DIR__.'/../..';
+@@ -89,6 +90,10 @@ check('the storage secret key is not printed', strpos($out, 'SECRETKEY') === fal
+ check('the storage access key is not printed', strpos($out, 'AKIAKEY') === false, true);
+ check('the monitor stream path is not printed', strpos($out, 'rtsp://u:p@cam') === false, true);
+ 
++check('a filter name cannot change where the script block ends', strpos($out, '<!--') === false, true);
++preg_match('/^const filter = (.*);$/m', $out, $m);
++check('the filter name reads back the same', json_decode($m[1] ?? 'null', true)['Name'] ?? null, '<!--<script>');
++
+ check('sorted_monitor_ids is still [1, 2]', $sortedIds, array(1, 2));
+ 
+ exit($failures ? 1 : 0);
+diff --git a/tests/php/test_go2rtc_credentials.php b/tests/php/test_go2rtc_credentials.php
+index 97610c63c..394513a68 100644
+--- a/tests/php/test_go2rtc_credentials.php
++++ b/tests/php/test_go2rtc_credentials.php
+@@ -15,6 +15,7 @@
+ namespace {
+   $root = $argv[1] ?? __DIR__.'/../..';
+   require_once $root.'/web/includes/log_redact.php';
++  require_once __DIR__.'/fixtures/json_for_script.php';
+   require_once $root.'/web/includes/go2rtc.php';
+ 
+   $failures = 0;
+diff --git a/tests/php/test_json_for_script.php b/tests/php/test_json_for_script.php
+new file mode 100644
+index 000000000..adf8a75e6
+--- /dev/null
++++ b/tests/php/test_json_for_script.php
+@@ -0,0 +1,66 @@
++<?php
++// jsonForScript() prints a value into a <script> block. json_encode() alone leaves
++// "<!--<script>" as it is, and "</script>" too with JSON_UNESCAPED_SLASHES, so a name with
++// one in it changed where the block ends. It also returns false for invalid UTF-8, which
++// prints nothing and breaks the script.
++// Run as: php tests/php/test_json_for_script.php
++
++$failures = 0;
++function check($name, $got, $want) {
++  global $failures;
++  if ($got === $want) echo "ok - $name\n";
++  else { $failures++; echo "FAIL - $name (got ".var_export($got, true).", want ".var_export($want, true).")\n"; }
++}
++
++require_once __DIR__.'/fixtures/json_for_script.php';
++
++$values = array(
++  'a script end tag' => 'Front</script><script>alert(1)</script>',
++  'a script inside a comment' => '<!--<script>',
++  'quotes and an ampersand' => "Bob's \"R&D\" door",
++  'a backslash and a newline' => "a\\b\nc",
++  'accents' => 'Türklingel',
++  'a URL' => 'http://zm.lan:8088/janus',
++  'an integer' => 5,
++  'a boolean' => false,
++  'null' => null,
++  'a list' => array('a', '<b>'),
++  'a map' => array('Name' => "</script>'", 'Id' => 1),
++);
++foreach ($values as $name => $value) {
++  $js = jsonForScript($value);
++  check("$name reads back the same", json_decode($js, true), $value);
++  check("$name has no <, >, & or '", strpbrk($js, "<>&'"), false);
++}
++check('invalid UTF-8 is substituted', json_decode(jsonForScript("bad\xB1name")), "bad\u{FFFD}name");
++
++// skin.js.php prints every server with to_json(). Object.php needs a database, so only the
++// method is loaded.
++preg_match('/^  public function to_json\(.*?^  }\n/ms',
++  file_get_contents(__DIR__.'/../../web/includes/Object.php'), $m);
++eval('class FakeServer { public $defaults = array("Name" => ""); public $Name; '.$m[0].' }');
++$server = new FakeServer();
++$server->Name = '<!--<script>';
++check('to_json() keeps the name', json_decode($server->to_json(), true)['Name'], '<!--<script>');
++check('to_json() has no <', strpos($server->to_json(), '<'), false);
++
++// The aspect ratio is a text field. The other two are lists on the Options page, but any
++// text can be stored for them. Only the line that prints each one is run.
++define('ZM_WEB_FILTER_SETTINGS_POSITION', "</script>'");
++define('ZM_DEFAULT_ASPECT_RATIO', "<!--<script>'");
++define('ZM_WEB_EVENTS_VIEW', '</script>');
++foreach (array(
++  'js/skin.js.php' => array('filter_settings_position', ZM_WEB_FILTER_SETTINGS_POSITION),
++  'views/js/monitor.js.php' => array('defaultAspectRatio', ZM_DEFAULT_ASPECT_RATIO),
++  'views/js/console.js.php' => array('ZM_WEB_EVENTS_VIEW', ZM_WEB_EVENTS_VIEW),
++) as $file => list($const, $value)) {
++  preg_match("/^(?:const|var) $const = (.*);$/m", file_get_contents(__DIR__.'/../../web/skins/classic/'.$file), $m);
++  ob_start();
++  eval('?>'.$m[1]);
++  $js = ob_get_clean();
++  check("$const reads back the same", json_decode($js, true), $value);
++  check("$const has no <", strpos($js, '<'), false);
++}
++
++echo $failures ? "\n$failures failed\n" : "\nall passed\n";
++exit($failures ? 1 : 0);
+diff --git a/tests/php/test_montagereview_zero_size_monitor.php b/tests/php/test_montagereview_zero_size_monitor.php
+index 53201de22..2e31ded1e 100644
+--- a/tests/php/test_montagereview_zero_size_monitor.php
++++ b/tests/php/test_montagereview_zero_size_monitor.php
+@@ -18,6 +18,7 @@ namespace ZM {
+ }
+ 
+ namespace {
++  require_once __DIR__.'/fixtures/json_for_script.php';
+   ini_set('date.timezone', 'UTC');
+   define('ZM_MIN_STREAMING_PORT', 0);
+   function validJsStr($s) { return (string)$s; }
+diff --git a/tests/php/test_timeline_overlay_many_monitors.php b/tests/php/test_timeline_overlay_many_monitors.php
+index e8b4b7f9d..7ee59d82b 100644
+--- a/tests/php/test_timeline_overlay_many_monitors.php
++++ b/tests/php/test_timeline_overlay_many_monitors.php
+@@ -65,46 +65,38 @@ foreach (array(1, 3, 14, 15, 20, 40) as $n) {
+   if (!$pass) $ok = false;
+ }
+ 
+-// ---- Part 2: JSON encoding tolerates invalid UTF-8 ----
+-$jsSrc = file_get_contents($root.'/web/skins/classic/views/js/timeline.js.php');
+-if ($jsSrc === false) {
+-  echo "FAIL cannot read timeline.js.php\n";
+-  exit(1);
++// ---- Part 2: the event data the page prints ----
++require_once __DIR__.'/fixtures/json_for_script.php';
++function validJsStr($s) { return addslashes($s); }
++function translate($s) { return $s; }
++class FakeMonitor {
++  public function __call($field, $args) { return $field == 'Id' ? 1 : $field; }
+ }
++$filterQuery = $navFilterQuery = $minTime = $midTime = $maxTime = '';
++$range = 1;
++$majXScale = array('zoomout' => 1);
++$monitors = array(new FakeMonitor());
++$monEventSlots = array(1 => array(array('event' =>
++  array('Id' => 5, 'Name' => '<!--<script>', 'Notes' => "bad\xB1utf8"))));
++$monFrameSlots = array();
++ob_start();
++include $root.'/web/skins/classic/views/js/timeline.js.php';
++$out = ob_get_clean();
+ 
+-$pos = 0;
+-$calls = 0;
+ $jsonOk = true;
+-while ( ($pos = strpos($jsSrc, 'json_encode(', $pos)) !== false ) {
+-  $argStart = $pos + strlen('json_encode(');
+-  $close = strpos($jsSrc, ')', $argStart);
+-  if ($close === false) {
+-    echo "FAIL json_encode call without closing paren\n";
+-    $jsonOk = false;
+-    break;
+-  }
+-  $args = substr($jsSrc, $argStart, $close - $argStart);
+-  $calls++;
+-  if (strpos($args, 'JSON_INVALID_UTF8_SUBSTITUTE') === false) {
+-    echo 'FAIL json_encode at offset '.$pos.' missing JSON_INVALID_UTF8_SUBSTITUTE: '.trim($args)."\n";
+-    $jsonOk = false;
+-  }
+-  $pos = $close + 1;
+-}
+-
+-if ($calls === 0) {
+-  echo "FAIL no json_encode calls found in timeline.js.php\n";
+-  $jsonOk = false;
+-} else if ($jsonOk) {
+-  echo 'ok   all '.$calls." json_encode call(s) use JSON_INVALID_UTF8_SUBSTITUTE\n";
+-}
+-
+-$encoded = json_encode(array('Notes' => "bad\xB1utf8"), JSON_INVALID_UTF8_SUBSTITUTE);
+-if ($encoded === false) {
+-  echo "FAIL json_encode with invalid UTF-8 and JSON_INVALID_UTF8_SUBSTITUTE returned false\n";
++preg_match('/^events\[5\]=(.*);$/m', $out, $m);
++$event = json_decode($m[1] ?? 'null', true);
++if ($event !== array('Id' => 5, 'Name' => '<!--<script>', 'Notes' => "bad\u{FFFD}utf8")) {
++  echo 'FAIL the event reads back as '.var_export($event, true)."\n";
+   $jsonOk = false;
+ } else {
+-  echo "ok   json_encode with invalid UTF-8 substitutes instead of failing\n";
++  echo "ok   an event with invalid UTF-8 is printed with a substitute\n";
++}
++if (strpos($out, '<!--') !== false) {
++  echo "FAIL an event name can change where the script block ends\n";
++  $jsonOk = false;
++} else {
++  echo "ok   an event name cannot change where the script block ends\n";
+ }
+ 
+ if (!$jsonOk) $ok = false;
+diff --git a/tests/php/test_watch_js_hides_path_credentials.php b/tests/php/test_watch_js_hides_path_credentials.php
+index ea661e32b..1b80480bc 100644
+--- a/tests/php/test_watch_js_hides_path_credentials.php
++++ b/tests/php/test_watch_js_hides_path_credentials.php
+@@ -22,6 +22,7 @@ $root = isset($argv[1]) ? $argv[1] : __DIR__.'/../..';
+ 
+ // The real redaction helper. It lives in the ZM namespace, so the view must call ZM\removeUserinfo().
+ require_once $root.'/web/includes/log_redact.php';
++require_once __DIR__.'/fixtures/json_for_script.php';
+ 
+ function validJsStr($s) { return addslashes($s); }
+ define('ZM_MIN_STREAMING_PORT', 0);
+@@ -49,8 +50,8 @@ class FakeMon {
+   function SecondPath() { return $this->second; }
+   function Restream() { return false; }
+   function JanusEnabled() { return 0; }
+-  function UrlToIndex($p = '') { return '/zm/index.php'; }
+-  function UrlToZMS($p = '') { return '/cgi-bin/nph-zms'; }
++  function UrlToIndex($p = '') { return 'http://zm</script>/zm/index.php'; }
++  function UrlToZMS($p = '') { return 'http://zm</script>/cgi-bin/nph-zms'; }
+   function Type() { return 'Ffmpeg'; }
+   function Capturing() { return 'Always'; }
+   function Refresh() { return ''; }
+@@ -77,7 +78,7 @@ $monitors = array(
+ );
+ $monitorsExtraData = array();
+ foreach ($monitors as $monitor) {
+-  $monitorsExtraData[$monitor->Id()] = array('StreamHTML' => '', 'urlForAllEvents' => '', 'ptzControls' => '');
++  $monitorsExtraData[$monitor->Id()] = array('StreamHTML' => '<img src="http://zm</script>/x">', 'urlForAllEvents' => '', 'ptzControls' => '<button title="Gate \up">');
+ }
+ 
+ // The chunk starts as plain output, then opens <?php for the foreach.
+@@ -121,5 +122,9 @@ check('monitor 2 SecondPath keeps the userinfo', isset($parts[2]) ? $parts[2]['S
+ check('monitor 3 Path is unchanged', isset($parts[3]) ? $parts[3]['Path'] : null, 'rtsp://10.0.0.8/live');
+ check('monitor 3 empty SecondPath stays empty', isset($parts[3]) ? $parts[3]['SecondPath'] : null, '');
+ 
++preg_match("/'ptzControls': (.*),$/m", $out, $ptz);
++check('a backslash in a preset label is kept', json_decode($ptz[1] ?? 'null'), '<button title="Gate \up">');
++check('a server hostname cannot end the script block', substr_count($out, '</script>'), 0);
++
+ echo $failures ? "\n$failures failed\n" : "\nall passed\n";
+ exit($failures ? 1 : 0);
+diff --git a/web/includes/Object.php b/web/includes/Object.php
+index 7dd26457b..6e8b9241e 100644
+--- a/web/includes/Object.php
++++ b/web/includes/Object.php
+@@ -195,7 +195,8 @@ class ZM_Object {
+         $json[$key] = $this->defaults[$key];
+       }
+     }
+-    return json_encode($json);
++    // Printed into <script> blocks: without JSON_HEX_TAG a name holding <!--<script> breaks the page
++    return json_encode($json, JSON_HEX_TAG);
+   }
+ 
+   /* Accessor methods that are not in $defaults but may be assigned through set()/changes(). */
+diff --git a/web/includes/functions.php b/web/includes/functions.php
+index c40637051..9abe18353 100644
+--- a/web/includes/functions.php
++++ b/web/includes/functions.php
+@@ -2085,6 +2085,13 @@ function validJsStr($input) {
+   return strip_tags(addslashes($input));
+ }
+ 
++// $value as a JavaScript literal, for printing into a <script> block (a views/js/*.js.php).
++// Prints its own quotes. No <, >, &, ' or " of the value is left as is, so a string in it
++// cannot end the script block, and invalid UTF-8 is substituted instead of printing nothing.
++function jsonForScript($value) {
++  return json_encode($value, JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_INVALID_UTF8_SUBSTITUTE);
++}
++
+ // For general text in pages outside of tags or quotes so quotes converted to entities
+ function validHtmlStr($input) {
+   if (is_null($input) or is_array($input)) return '';
+diff --git a/web/skins/classic/js/skin.js.php b/web/skins/classic/js/skin.js.php
+index 1d163febf..f38f3ebfd 100644
+--- a/web/skins/classic/js/skin.js.php
++++ b/web/skins/classic/js/skin.js.php
+@@ -31,7 +31,7 @@ const navBarRefresh = <?php echo 1000*(int)ZM_WEB_REFRESH_NAVBAR ?>;
+ const currentView = '<?php echo $view ?>';
+ const homeView = '<?php echo getHomeView() ?>';
+ const navbar_type = '<?php echo $navbar_type ?>';
+-const filter_settings_position = '<?php echo defined('ZM_WEB_FILTER_SETTINGS_POSITION') ? ZM_WEB_FILTER_SETTINGS_POSITION : 'sidebar' ?>';
++const filter_settings_position = <?php echo jsonForScript(defined('ZM_WEB_FILTER_SETTINGS_POSITION') ? ZM_WEB_FILTER_SETTINGS_POSITION : 'sidebar') ?>;
+ 
+ const exportProgressString = '<?php echo addslashes(translate('Exporting')) ?>';
+ const exportFailedString = '<?php echo translate('ExportFailed') ?>';
+@@ -100,7 +100,7 @@ const imagePrefix = '<?php echo '?view=image&eid=' ?>';
+ // The page's one copy of the authentication credential. ZMAuth derives the bare
+ // hash from the relay, so the two can never disagree; see web/js/auth-helpers.js.
+ var zmAuth = new ZMAuth(<?php echo json_encode(get_auth_relay()) ?>);
+-var user = <?php echo $user ? json_encode($user->expose(['Password'])) : '{}'; ?>;
++var user = <?php echo $user ? jsonForScript($user->expose(['Password'])) : '{}'; ?>;
+ var running = <?php echo daemonCheck()?'true':'false' ?>;
+ 
+ const STATE_UNKNOWN = <?php echo STATE_UNKNOWN ?>;
+@@ -174,7 +174,7 @@ if ($user) {
+           $value = ZM\configValueWithoutCredentials($value);
+         else if (is_string($value) and preg_match('#^[a-z][a-z0-9+.-]*://#i', $value))
+           $value = ZM\removeUserinfo($value);
+-        echo 'const '. $name . ' = '.json_encode($value).';'.PHP_EOL;
++        echo 'const '. $name . ' = '.jsonForScript($value).';'.PHP_EOL;
+       }
+     }
+   }
+diff --git a/web/skins/classic/views/_options_encoderTemplates.php b/web/skins/classic/views/_options_encoderTemplates.php
+index 7fadc6372..202efdf9c 100644
+--- a/web/skins/classic/views/_options_encoderTemplates.php
++++ b/web/skins/classic/views/_options_encoderTemplates.php
+@@ -89,7 +89,7 @@ foreach ($dict as $enc => $entry) {
+ <div id="encoderTemplateModalContainer"></div>
+ 
+ <script nonce="<?php echo $cspNonce ?>">
+-window.ZM_ENCODER_TEMPLATES = <?php echo json_encode($dict, JSON_UNESCAPED_SLASHES); ?>;
++window.ZM_ENCODER_TEMPLATES = <?php echo jsonForScript($dict); ?>;
+ window.addEventListener('DOMContentLoaded', function() {
+   $j('#contentTable').bootstrapTable({icons: icons}).show();
+ });
+diff --git a/web/skins/classic/views/js/console.js.php b/web/skins/classic/views/js/console.js.php
+index bc90ec08e..d756b2bcf 100644
+--- a/web/skins/classic/views/js/console.js.php
++++ b/web/skins/classic/views/js/console.js.php
+@@ -24,5 +24,5 @@ if ( canEdit('System') && ZM_DYN_SHOW_DONATE_REMINDER ) {
+ ?>
+ var showDonatePopup = <?php echo isset($showDonatePopup )?'true':'false' ?>;
+ 
+-var ZM_WEB_EVENTS_VIEW = '<?php echo ZM_WEB_EVENTS_VIEW ?>';
++var ZM_WEB_EVENTS_VIEW = <?php echo jsonForScript(ZM_WEB_EVENTS_VIEW) ?>;
+ 
+diff --git a/web/skins/classic/views/js/control.js.php b/web/skins/classic/views/js/control.js.php
+index 7ca01dfa8..0118b3478 100644
+--- a/web/skins/classic/views/js/control.js.php
++++ b/web/skins/classic/views/js/control.js.php
+@@ -3,4 +3,4 @@
+ ?>
+ // PTZ requests go to the server that runs the monitor, as on the watch view:
+ // only that server's zmcontrol.pl can drive the camera.
+-var monitorUrl = '<?php echo $monitor->UrlToIndex(ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '') ?>';
++var monitorUrl = <?php echo jsonForScript($monitor->UrlToIndex(ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '')) ?>;
+diff --git a/web/skins/classic/views/js/event.js.php b/web/skins/classic/views/js/event.js.php
+index 589aa88cc..4d381cb07 100644
+--- a/web/skins/classic/views/js/event.js.php
++++ b/web/skins/classic/views/js/event.js.php
+@@ -37,9 +37,9 @@ var eventData = {
+     Height: '<?php echo validJsStr($Event->Height()) ?>',
+     Length: '<?php echo validJsStr($Event->Length()) ?>',
+     StartDateTime: '<?php echo validJsStr($Event->StartDateTime()) ?>',
+-    StartDateTimeFormatted: '<?php echo $dateTimeFormatter->format(strtotime($Event->StartDateTime())) ?>',
++    StartDateTimeFormatted: <?php echo jsonForScript($dateTimeFormatter->format(strtotime($Event->StartDateTime()))) ?>,
+     EndDateTime: '<?php echo validJsStr($Event->EndDateTime()) ?>',
+-    EndDateTimeFormatted: '<?php echo $Event->EndDateTime()? $dateTimeFormatter->format(strtotime($Event->EndDateTime())) : '' ?>',
++    EndDateTimeFormatted: <?php echo jsonForScript($Event->EndDateTime() ? $dateTimeFormatter->format(strtotime($Event->EndDateTime())) : '') ?>,
+     Frames: '<?php echo validJsStr($Event->Frames() ?? 0) ?>',
+     AlarmFrames: '<?php echo validJsStr($Event->AlarmFrames() ?? 0) ?>',
+     TotScore: '<?php echo validJsStr($Event->TotScore()) ?>',
+@@ -115,7 +115,7 @@ if ( parseInt(ZM_OPT_USE_GEOLOCATION) ) {
+   eventDataStrings.Location = '<?php echo translate('Location') ?>';
+ }
+ 
+-var monitorUrl = '<?php echo $Event->Server()->UrlToIndex(); ?>';
++var monitorUrl = <?php echo jsonForScript($Event->Server()->UrlToIndex()) ?>;
+ 
+ var filterQuery = '<?php echo isset($filterQuery)?validJsStr(htmlspecialchars_decode($filterQuery)):'' ?>';
+ var sortQuery = '<?php echo isset($sortQuery)?validJsStr(htmlspecialchars_decode($sortQuery)):'' ?>';
+diff --git a/web/skins/classic/views/js/filter.js.php b/web/skins/classic/views/js/filter.js.php
+index 213c4b30a..d8be4a797 100644
+--- a/web/skins/classic/views/js/filter.js.php
++++ b/web/skins/classic/views/js/filter.js.php
+@@ -27,7 +27,7 @@ function filterJsNames($list) {
+ }
+ ?>
+ const filterid = '<?php echo validJsStr($filter->Id()) ?>';
+-const filter = <?php echo json_encode($filter) ?>;
++const filter = <?php echo jsonForScript($filter) ?>;
+ const filterQuery = '<?php echo isset($filterQuery) ? validJsStr(htmlspecialchars_decode($filterQuery)) : '' ?>';
+ const sortQuery = '<?php echo isset($sortQuery) ? validJsStr(htmlspecialchars_decode($sortQuery)) : '' ?>';
+ 
+diff --git a/web/skins/classic/views/js/monitor.js.php b/web/skins/classic/views/js/monitor.js.php
+index 0c56b6d2a..43db2c465 100644
+--- a/web/skins/classic/views/js/monitor.js.php
++++ b/web/skins/classic/views/js/monitor.js.php
+@@ -1,6 +1,6 @@
+ const hasOnvif = <?php echo ZM_HAS_ONVIF ?>;
+ const useAuth = <?php echo ZM_OPT_USE_AUTH ? 'true' : 'false' ?>;
+-const defaultAspectRatio = '<?php echo ZM_DEFAULT_ASPECT_RATIO ?>';
++const defaultAspectRatio = <?php echo jsonForScript(ZM_DEFAULT_ASPECT_RATIO) ?>;
+ const messageSavingDataWhenLeavingPage = '<?php echo translate('MessageSavingDataWhenLeavingPage') ?>';
+ const onvifStatusLabels = [
+   '<?php echo addslashes(translate('OnvifStatusNotInUse')) ?>',
+@@ -14,7 +14,7 @@ const audioMotionVersionOK = '<?php echo translate('AudioMotionVersionOK') ?>';
+ const audioMotionVersionNotInstalled = '<?php echo translate('AudioMotionVersionNotInstalled') ?>';
+ const audioMotionVersionWrongVersion = '<?php echo translate('AudioMotionVersionWrongVersion') ?>';
+ <?php require_once('includes/EncoderTemplates.php'); ?>
+-window.ZM_ENCODER_TEMPLATES = <?php echo json_encode(ZM\EncoderTemplates::all(), JSON_UNESCAPED_SLASHES); ?>;
++window.ZM_ENCODER_TEMPLATES = <?php echo jsonForScript(ZM\EncoderTemplates::all()); ?>;
+ 
+ <?php
+ global $players;
+diff --git a/web/skins/classic/views/js/montage.js.php b/web/skins/classic/views/js/montage.js.php
+index e8a8ecf1a..ffe4580fd 100644
+--- a/web/skins/classic/views/js/montage.js.php
++++ b/web/skins/classic/views/js/montage.js.php
+@@ -34,10 +34,8 @@ monitorData[monitorData.length] = {
+   'StreamChannel':'<?php echo validJsStr($monitor->StreamChannel()) ?>',
+   'Go2RTCEnabled': <?php echo $monitor->Go2RTCEnabled() ?>,
+   'janusEnabled':<?php echo $monitor->JanusEnabled() ?>,
+-  'url': '<?php echo $monitor->UrlToIndex( ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '') ?>',
+-  'url_to_zms': '<?php echo $monitor->UrlToZMS( ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '') ?>',
+-  'url_to_stream': '<?php echo $monitor->UrlToZMS(ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '').'&mode=jpeg&connkey='.$monitor->connKey() ?>',
+-  'url_to_snapshot': '<?php echo $monitor->UrlToZMS(ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '').'&mode=single' ?>',
++  'url': <?php echo jsonForScript($monitor->UrlToIndex( ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '')) ?>,
++  'url_to_zms': <?php echo jsonForScript($monitor->UrlToZMS( ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '')) ?>,
+   'onclick': function(){window.location.assign( '?view=watch&mid=<?php echo $monitor->Id() ?>' );},
+   'type': '<?php echo validJsStr($monitor->Type()) ?>',
+   'capturing': '<?php echo validJsStr($monitor->Capturing()) ?>',
+diff --git a/web/skins/classic/views/js/montagereview.js.php b/web/skins/classic/views/js/montagereview.js.php
+index eba578f13..30eaf8383 100644
+--- a/web/skins/classic/views/js/montagereview.js.php
++++ b/web/skins/classic/views/js/montagereview.js.php
+@@ -106,8 +106,8 @@ monitorData[monitorData.length] = {
+   'Width': <?php echo $monitor->ViewWidth() ?>,
+   'Height':<?php echo $monitor->ViewHeight() ?>,
+   'JanusEnabled':<?php echo $monitor->JanusEnabled() ?>,
+-  'Url': '<?php echo $monitor->UrlToIndex( ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '') ?>',
+-  'UrlToZMS': '<?php echo $monitor->UrlToZMS( ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '') ?>',
++  'Url': <?php echo jsonForScript($monitor->UrlToIndex( ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '')) ?>,
++  'UrlToZMS': <?php echo jsonForScript($monitor->UrlToZMS( ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '')) ?>,
+   'onclick': function(){window.location.assign( '?view=watch&mid=<?php echo $monitor->Id() ?>' );},
+   'Type': '<?php echo validJsStr($monitor->Type()) ?>',
+   'Refresh': '<?php echo validJsStr($monitor->Refresh()) ?>',
+@@ -153,7 +153,7 @@ if ( $numMonitors > 0 ) $avgArea = $avgArea / $numMonitors;
+ $numMonitors = 0;
+ foreach ( $monitors as $m ) {
+   echo "  monitorLoading["         . $m->Id() . "]=false;\n";
+-  echo "  monitorImageURL["        . $m->Id() . "]='".$m->getStreamSrc( array('mode'=>'single','scale'=>$defaultScale*100), '&' )."';\n";
++  echo "  monitorImageURL["        . $m->Id() . "]=".jsonForScript($m->getStreamSrc( array('mode'=>'single','scale'=>$defaultScale*100), '&' )).";\n";
+   echo "  monitorLoadingStageURL[" . $m->Id() . "] = '';\n";
+   echo "  monitorColour["          . $m->Id() . "]=" . json_encode((string)$m->WebColour(), JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) . ";\n";
+   // A box of a common shape until the camera has been seen
+diff --git a/web/skins/classic/views/js/timeline.js.php b/web/skins/classic/views/js/timeline.js.php
+index f409b6849..7604d08e5 100644
+--- a/web/skins/classic/views/js/timeline.js.php
++++ b/web/skins/classic/views/js/timeline.js.php
+@@ -28,12 +28,12 @@ foreach ($monitors as $monitor) {
+   $firstEvent = reset($monEventSlots[$monitor->Id()])['event'];
+ 
+   $jsMonitor['FirstEventId'] = $firstEvent['Id'];
+-  echo 'events['.$firstEvent['Id'].']='.json_encode($firstEvent, JSON_INVALID_UTF8_SUBSTITUTE).';'.PHP_EOL;
++  echo 'events['.$firstEvent['Id'].']='.jsonForScript($firstEvent).';'.PHP_EOL;
+ 
+   $jsMonitors[$monitor->Id()] = $jsMonitor;
+ }
+ ?>
+-var monitors = <?php echo json_encode($jsMonitors, JSON_INVALID_UTF8_SUBSTITUTE) ?>;
++var monitors = <?php echo jsonForScript($jsMonitors) ?>;
+ 
+ var archivedString = "<?php echo translate('Archived') ?>";
+ 
+diff --git a/web/skins/classic/views/js/watch.js.php b/web/skins/classic/views/js/watch.js.php
+index 5d6af691e..67a9c668d 100644
+--- a/web/skins/classic/views/js/watch.js.php
++++ b/web/skins/classic/views/js/watch.js.php
+@@ -31,7 +31,7 @@ const hideZonesString = "<?php echo validJsStr(translate('Hide Zones')) ?>";
+ 
+ var maxDisplayEvents = <?php echo 2 * MAX_EVENTS ?>;
+ var monitorId = parseInt('<?php echo validJsStr($monitor->Id()) ?>');
+-var monitorUrl = '<?php echo $monitor->UrlToIndex(ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '') ?>';
++var monitorUrl = <?php echo jsonForScript($monitor->UrlToIndex(ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '')) ?>;
+ 
+ var monIdx = '<?php echo $monitor_index; ?>';
+ var mode = '<?php echo validJsStr($options['mode']) ?>';
+@@ -56,16 +56,16 @@ monitorData[monitorData.length] = {
+   'SecondPath':'<?php echo validJsStr($m->canEdit() ? $m->SecondPath() : ZM\removeUrlCredentials($m->SecondPath())) ?>',
+   'Restream':<?php echo $m->Restream() ? 'true' : 'false' ?>,
+   'janusEnabled':<?php echo $m->JanusEnabled() ?>,
+-  'url': '<?php echo $m->UrlToIndex(ZM_MIN_STREAMING_PORT ? ($m->Id() + ZM_MIN_STREAMING_PORT) : '') ?>',
+-  'url_to_zms': '<?php echo $m->UrlToZMS( ZM_MIN_STREAMING_PORT ? ($m->Id() + ZM_MIN_STREAMING_PORT) : '') ?>',
++  'url': <?php echo jsonForScript($m->UrlToIndex(ZM_MIN_STREAMING_PORT ? ($m->Id() + ZM_MIN_STREAMING_PORT) : '')) ?>,
++  'url_to_zms': <?php echo jsonForScript($m->UrlToZMS( ZM_MIN_STREAMING_PORT ? ($m->Id() + ZM_MIN_STREAMING_PORT) : '')) ?>,
+   'onclick': function(){window.location.assign( '?view=watch&mid=<?php echo $m->Id() ?>' );},
+   'type': '<?php echo validJsStr($m->Type()) ?>',
+   'capturing': '<?php echo validJsStr($m->Capturing()) ?>',
+   'refresh': '<?php echo validJsStr($m->Refresh()) ?>',
+   'janus_pin': '<?php echo validJsStr($m->Janus_Pin()) ?>',
+-  'streamHTML': '<?php echo str_replace(array("\r\n", "\r", "\n"), '', $monitorsExtraData[$m->Id()]['StreamHTML']) ?>',
++  'streamHTML': <?php echo jsonForScript(str_replace(array("\r\n", "\r", "\n"), '', $monitorsExtraData[$m->Id()]['StreamHTML'])) ?>,
+   'urlForAllEvents': '<?php echo $monitorsExtraData[$m->Id()]['urlForAllEvents'] ?>',
+-  'ptzControls': '<?php echo str_replace(array("\r\n", "\r", "\n"), '', $monitorsExtraData[$m->Id()]['ptzControls']) ?>',
++  'ptzControls': <?php echo jsonForScript(str_replace(array("\r\n", "\r", "\n"), '', $monitorsExtraData[$m->Id()]['ptzControls'])) ?>,
+   'monitorWidth': parseInt('<?php echo validJsStr($m->ViewWidth()) ?>'),
+   'monitorHeight': parseInt('<?php echo validJsStr($m->ViewHeight()) ?>'),
+   'monitorType': '<?php echo validJsStr($m->Type()) ?>',
+diff --git a/web/skins/classic/views/js/zone.js.php b/web/skins/classic/views/js/zone.js.php
+index f7838ab90..bd179ab1b 100644
+--- a/web/skins/classic/views/js/zone.js.php
++++ b/web/skins/classic/views/js/zone.js.php
+@@ -14,7 +14,7 @@ var presets = new Object();
+ <?php
+ foreach ( $presets as $preset ) {
+ ?>
+-presets[<?php echo (int)$preset->Id() ?>] = <?php echo json_encode($preset->toArray()) ?>;
++presets[<?php echo (int)$preset->Id() ?>] = <?php echo jsonForScript($preset->toArray()) ?>;
+ <?php
+ } # end foreach preset
+ ?>
+@@ -57,8 +57,8 @@ monitorData[monitorData.length] = {
+   'StreamChannel': '<?php echo validJsStr($monitor->StreamChannel()) ?>',
+   'DefaultPlayer':'<?php echo validJsStr($monitor->DefaultPlayer()) ?>',
+   'Go2RTCEnabled': <?php echo $monitor->Go2RTCEnabled() ?>,
+-  'url': '<?php echo $monitor->UrlToIndex( ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '') ?>',
+-  'url_to_zms': '<?php echo $monitor->UrlToZMS( ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '') ?>',
++  'url': <?php echo jsonForScript($monitor->UrlToIndex( ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '')) ?>,
++  'url_to_zms': <?php echo jsonForScript($monitor->UrlToZMS( ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '')) ?>,
+   'type': '<?php echo validJsStr($monitor->Type()) ?>',
+   'capturing': '<?php echo validJsStr($monitor->Capturing()) ?>',
+   'refresh': '<?php echo validJsStr($monitor->Refresh()) ?>',
+@@ -130,7 +130,7 @@ var streamMode = "<?php echo validJsStr($streamMode) ?>";
+ var connKey = '<?php echo validJsStr($connkey) ?>';
+ 
+ var monitorId = <?php echo $monitor->Id() ?>;
+-var monitorUrl = '<?php echo ( $monitor->UrlToIndex() ) ?>';
++var monitorUrl = <?php echo jsonForScript($monitor->UrlToIndex()) ?>;
+ 
+ var statusRefreshTimeout = <?php echo 1000*ZM_WEB_REFRESH_STATUS ?>;
+ var imageRefreshTimeout = <?php echo 1000*ZM_WEB_REFRESH_IMAGE ?>;
+diff --git a/web/skins/classic/views/js/zones.js.php b/web/skins/classic/views/js/zones.js.php
+index 36f88cefd..b82bacdcf 100644
+--- a/web/skins/classic/views/js/zones.js.php
++++ b/web/skins/classic/views/js/zones.js.php
+@@ -19,8 +19,8 @@ monitorData[monitorData.length] = {
+   'StreamChannel': '<?php echo validJsStr($monitor->StreamChannel()) ?>',
+   'DefaultPlayer':'<?php echo validJsStr($monitor->DefaultPlayer()) ?>',
+   'Go2RTCEnabled': <?php echo $monitor->Go2RTCEnabled() ?>,
+-  'url': '<?php echo $monitor->UrlToIndex( ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '') ?>',
+-  'url_to_zms': '<?php echo $monitor->UrlToZMS( ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '') ?>',
++  'url': <?php echo jsonForScript($monitor->UrlToIndex( ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '')) ?>,
++  'url_to_zms': <?php echo jsonForScript($monitor->UrlToZMS( ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '')) ?>,
+   'type': '<?php echo validJsStr($monitor->Type()) ?>',
+   'capturing': '<?php echo validJsStr($monitor->Capturing()) ?>',
+   'refresh': '<?php echo validJsStr($monitor->Refresh()) ?>',
+diff --git a/web/skins/classic/views/user.php b/web/skins/classic/views/user.php
+index 3e442817c..3603a43de 100644
+--- a/web/skins/classic/views/user.php
++++ b/web/skins/classic/views/user.php
+@@ -225,9 +225,9 @@ echo htmlSelect('user[HomeView]', $homeview_options, $User->HomeView(), ['class'
+         <script nonce="<?php echo $cspNonce ?>">
+         document.addEventListener('DOMContentLoaded', function() {
+           var qrcode = null;
+-          var profileName = <?php echo json_encode($profileName) ?>;
+-          var portalUrl = <?php echo json_encode($portalUrl) ?>;
+-          var username = <?php echo json_encode($User->Username()) ?>;
++          var profileName = <?php echo jsonForScript($profileName) ?>;
++          var portalUrl = <?php echo jsonForScript($portalUrl) ?>;
++          var username = <?php echo jsonForScript($User->Username()) ?>;
+           var qrContainer = document.getElementById('zmNgQRCode');
+           var qrMessage = document.getElementById('zmNgQRMessage');
+           var passwordInput = document.getElementById('zmNgPassword');

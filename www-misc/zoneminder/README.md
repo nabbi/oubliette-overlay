@@ -97,10 +97,19 @@ newer series; going back means restoring that backup.
   upstream, applied by the master ebuilds only. Rebuild the set with
   `scripts/security-patches.sh` after each snapshot; a fix that has merged
   stops the script until it is off the list. As of 2026-12-31 it carries
-  upstream PRs #9367 (an unknown user's password is checked against a dummy
-  hash) and #9369 (the fail2ban filter matches failed logins again). #9371
-  (login throttle) is left out until it merges: it adds a database update
-  under a version number upstream has not given it yet.
+  these upstream PRs:
+  - #9367: an unknown user's password is checked against a dummy hash
+  - #9369: the fail2ban filter matches failed logins again
+  - #9373: the modern skin's console and workspace open with a camera that is
+    neither analysed nor decoded
+  - #9375: events can be exported from the modern skin
+  - #9377: names, options and URLs printed into scripts are encoded
+  - #9379: the modern watch page sends the stop of a released zoom, focus or
+    iris button
+
+  #9371 (login throttle) is left out until it merges: it adds a database update
+  under a version number upstream has not given it yet. `1.39.64_pre20261229`
+  predates the modern skin and skips #9373, #9375 and #9379.
 - **zm-php-api pin:** bump `ZM_PHP_API_PV` in 9999, the release ebuild and the
   snapshots. Then regenerate the Manifest, revision-bump, and copy 9999 over
   1.38.9999 (they are the same file).

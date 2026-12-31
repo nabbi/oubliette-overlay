@@ -1,0 +1,64 @@
+Pending upstream fix: B200 modern console and workspace open with a camera neither analysed nor decoded
+Not in upstream master yet; drop it here once it is.
+
+diff --git a/tests/php/test_modern_last_event_lookup.php b/tests/php/test_modern_last_event_lookup.php
+new file mode 100644
+index 000000000..9f7c1fe38
+--- /dev/null
++++ b/tests/php/test_modern_last_event_lookup.php
+@@ -0,0 +1,29 @@
++<?php
++// The modern skin's console and workspace called ZM\Event::findOne(), which does not exist, for a
++// camera with Analysing and Decoding both None: the page answered 500.
++// Every static lookup a modern view makes on Event or Monitor has to exist.
++//
++// Run as: php tests/php/test_modern_last_event_lookup.php
++
++$web = dirname(__DIR__, 2).'/web';
++$failures = 0;
++function check($n, $ok) {
++  global $failures;
++  if ($ok) { echo "ok - $n\n"; } else { $failures++; echo "FAIL - $n\n"; }
++}
++
++$methods = array();
++foreach (array('Object', 'Event', 'Monitor') as $class) {
++  preg_match_all('/static\s+(?:public\s+)?function\s+&?(\w+)/i', file_get_contents("$web/includes/$class.php"), $m);
++  $methods[$class] = $m[1];
++}
++
++foreach (glob("$web/skins/modern/views/*.php") as $file) {
++  $view = basename($file);
++  $src = file_get_contents($file);
++  preg_match_all('/ZM\\\\(Event|Monitor)::(\w+)\(/', $src, $calls, PREG_SET_ORDER);
++  foreach ($calls as $c) {
++    check("$view: $c[1]::$c[2]() exists", in_array($c[2], array_merge($methods[$c[1]], $methods['Object'])));
++  }
++}
++exit($failures ? 1 : 0);
+diff --git a/web/skins/modern/views/console.php b/web/skins/modern/views/console.php
+index 247245633..c9517d067 100644
+--- a/web/skins/modern/views/console.php
++++ b/web/skins/modern/views/console.php
+@@ -32,7 +32,7 @@ if (defined('ZM_WEB_LIST_THUMBS') && ZM_WEB_LIST_THUMBS && $canViewStream) {
+     $videoSrc = '';
+ 
+     if ($Monitor->Analysing() == 'None' && $Monitor->Decoding() == 'None') {
+-      $lastEvent = ZM\Event::findOne(['MonitorId' => $Monitor->Id()], ['order' => 'Id DESC']);
++      $lastEvent = ZM\Event::find_one(['MonitorId' => $Monitor->Id(), 'EndDateTime' => 'NOT NULL'], ['order' => 'Id DESC']);
+       if ($lastEvent) {
+         $stillSrc = $lastEvent->getThumbnailSrc([], '&');
+         $streamSrc = $lastEvent->getStreamSrc(['mode' => 'jpeg', 'scale' => 60, 'maxfps' => ZM_WEB_VIDEO_MAXFPS, 'replay' => 'single', 'rate' => '400'], '&');
+diff --git a/web/skins/modern/views/workspace.php b/web/skins/modern/views/workspace.php
+index 911f2b71f..5e11a8d14 100644
+--- a/web/skins/modern/views/workspace.php
++++ b/web/skins/modern/views/workspace.php
+@@ -372,7 +372,7 @@ foreach ($monitors as $monitorItem) {
+     $stillScale = $monitorItem->ViewWidth() ? max(10, min(100, (int)(100 * $thumbW / $monitorItem->ViewWidth()))) : 50;
+     $stillSrc = $monitorItem->getStreamSrc(['width' => $thumbW, 'height' => $thumbH, 'scale' => $stillScale, 'mode' => 'single'], '&');
+     if ($monitorItem->Analysing() == 'None' && $monitorItem->Decoding() == 'None') {
+-      $lastEvent = ZM\Event::findOne(['MonitorId' => $monitorItem->Id()], ['order' => 'Id DESC']);
++      $lastEvent = ZM\Event::find_one(['MonitorId' => $monitorItem->Id(), 'EndDateTime' => 'NOT NULL'], ['order' => 'Id DESC']);
+       if ($lastEvent) {
+         $stillSrc = $lastEvent->getThumbnailSrc([], '&');
+       }

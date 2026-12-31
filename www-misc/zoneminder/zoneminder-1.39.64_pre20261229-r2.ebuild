@@ -299,7 +299,12 @@ src_prepare() {
 	# when there is something to apply.
 	if [[ ${PV} == 9999 || ${MY_PV_MM} == 1.39 ]]; then
 		if compgen -G "${FILESDIR}/master-security/*.patch" >/dev/null; then
-			eapply "${FILESDIR}"/master-security
+			# This snapshot predates the modern skin: skip the fixes to it.
+			local p
+			for p in "${FILESDIR}"/master-security/*.patch; do
+				grep -q '^--- a/web/skins/modern/' "${p}" && continue
+				eapply "${p}"
+			done
 		fi
 	fi
 

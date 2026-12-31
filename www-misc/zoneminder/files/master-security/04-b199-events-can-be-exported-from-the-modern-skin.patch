@@ -1,0 +1,159 @@
+Pending upstream fix: B199 events can be exported from the modern skin
+Not in upstream master yet; drop it here once it is.
+
+diff --git a/tests/php/test_ajax_event_eids_scalar.php b/tests/php/test_ajax_event_eids_scalar.php
+index 87a303410..82df16dca 100644
+--- a/tests/php/test_ajax_event_eids_scalar.php
++++ b/tests/php/test_ajax_event_eids_scalar.php
+@@ -16,7 +16,7 @@ function exportEvents($ids) { $GLOBALS['ids'] = $ids; return 'file.zip'; }
+ $stubdir = sys_get_temp_dir().'/zm_eids_stubs_'.getmypid();
+ @mkdir($stubdir.'/skin/includes', 0700, true);
+ file_put_contents($stubdir.'/skin/includes/export_functions.php', "<?php\n");
+-define('ZM_SKIN_PATH', $stubdir.'/skin');
++function getSkinFile($file) { return $GLOBALS['stubdir'].'/skin/'.$file; }
+ $_SESSION = array();
+ 
+ function run($eids) {
+diff --git a/tests/php/test_export_archive_owner.php b/tests/php/test_export_archive_owner.php
+index 10a779b46..b788b818f 100644
+--- a/tests/php/test_export_archive_owner.php
++++ b/tests/php/test_export_archive_owner.php
+@@ -147,7 +147,6 @@ SH
+ 
+   define('ZM_PATH_FFMPEG', "$root/bin/ffmpeg");
+   define('ZM_PATH_WEB', "$repoRoot/web");
+-  define('ZM_SKIN_PATH', 'skins/classic');
+   define('ZM_DIR_EXPORTS', "$root/exports");
+ 
+   require_once "$repoRoot/web/skins/classic/includes/export_functions.php";
+diff --git a/tests/php/test_export_functions.php b/tests/php/test_export_functions.php
+index ebffb6fa1..e447fb6f3 100644
+--- a/tests/php/test_export_functions.php
++++ b/tests/php/test_export_functions.php
+@@ -7,6 +7,8 @@
+ // - exportEventImagesMaster() built its monitor list from an array that only
+ //   exists once an event was found, so an id list matching no event ended in
+ //   an array_flip() TypeError.
++// - The stylesheet and jquery came from the folder of the skin in use, and the
++//   modern skin has neither. ZM_SKIN_PATH is not defined here, so using it throws.
+ //
+ // Run as: php tests/php/test_export_functions.php   (from the repo root)
+ 
+@@ -37,7 +39,6 @@ function validHtmlStr($input) {
+ function dbFetchAll() { return []; }
+ 
+ define('ZM_PATH_WEB', __DIR__.'/../../web');
+-define('ZM_SKIN_PATH', 'skins/classic');
+ $css = 'base';
+ 
+ class FakeEvent {
+@@ -67,5 +68,18 @@ try {
+ while (ob_get_level()) ob_end_clean();
+ check('master page for ids matching no event does not throw', $err, null);
+ 
++// In the modern skin, which is based on classic, ajax/event.php looked for this file in the skin's
++// own folder and every export failed. Its light theme has no export style either.
++$baseStyle = trim(file_get_contents(ZM_PATH_WEB.'/skins/classic/css/base/export.css'));
++$css = 'light';
++$warnings = array();
++set_error_handler(function($no, $msg) use (&$warnings) { $warnings[] = $msg; return true; });
++ob_start();
++exportHeader('Event');
++$header = ob_get_clean();
++restore_error_handler();
++check('a theme without an export style raises no warning', $warnings, array());
++check('and gets the base style', strpos($header, $baseStyle) !== false, true);
++
+ echo "\n$passes passed, $failures failed\n";
+ exit($failures ? 1 : 0);
+diff --git a/tests/php/test_export_options_session.php b/tests/php/test_export_options_session.php
+index f115d3c33..c0d6e027f 100644
+--- a/tests/php/test_export_options_session.php
++++ b/tests/php/test_export_options_session.php
+@@ -18,7 +18,7 @@ $stubdir = sys_get_temp_dir().'/zm_export_session_stubs_'.getmypid();
+ @mkdir($stubdir.'/includes', 0700, true);
+ @mkdir($stubdir.'/skin/includes', 0700, true);
+ file_put_contents($stubdir.'/skin/includes/export_functions.php', "<?php\n");
+-define('ZM_SKIN_PATH', $stubdir.'/skin');
++function getSkinFile($file) { return $GLOBALS['stubdir'].'/skin/'.$file; }
+ 
+ $_SESSION = array('export' => array('detail' => 1, 'frames' => 1, 'images' => 1, 'video' => 1, 'misc' => 1, 'compress' => 1));
+ $_REQUEST = array('action' => 'export', 'eids' => array('1'), 'exportImages' => '1', 'exportFormat' => 'zip');
+diff --git a/web/ajax/event.php b/web/ajax/event.php
+index 69a126f43..4e2f85701 100644
+--- a/web/ajax/event.php
++++ b/web/ajax/event.php
+@@ -39,7 +39,7 @@ if ( canView('Events') or canView('Snapshots') ) {
+     $ok = true;
+     break;
+   case 'export' :
+-    require_once(ZM_SKIN_PATH.'/includes/export_functions.php');
++    require_once(getSkinFile('includes/export_functions.php'));
+ 
+     # We use session vars in here, so we need to restart the session
+     # because we stopped it in index.php to improve concurrency.
+diff --git a/web/skins/classic/includes/export_functions.php b/web/skins/classic/includes/export_functions.php
+index 661bfc768..d4f819b82 100644
+--- a/web/skins/classic/includes/export_functions.php
++++ b/web/skins/classic/includes/export_functions.php
+@@ -30,9 +30,11 @@ function exportHeader($title) {
+     <style>
+ <?php 
+   global $css;
+-  include(ZM_PATH_WEB.'/'.ZM_SKIN_PATH.'/css/base/export.css');
+-  if ( $css != 'base' ) {
+-    include(ZM_PATH_WEB.'/'.ZM_SKIN_PATH.'/css/'.$css.'/export.css');
++  // A skin based on this one uses this file, but has no export style of its own.
++  $cssDir = dirname(__DIR__).'/css';
++  include($cssDir.'/base/export.css');
++  if ($css != 'base' and file_exists($cssDir.'/'.$css.'/export.css')) {
++    include($cssDir.'/'.$css.'/export.css');
+   }
+ ?>
+     </style>
+@@ -1024,12 +1026,13 @@ function exportEvents(
+     return false;
+   }
+ 
++  $jquery = dirname(__DIR__).'/js/jquery.min.js';
+   if (!(
+-    @symlink(ZM_PATH_WEB.'/'.ZM_SKIN_PATH.'/js/jquery.min.js', $export_dir.'/jquery.min.js')
++    @symlink($jquery, $export_dir.'/jquery.min.js')
+     or
+     file_exists($export_dir.'/jquery.min.js')
+   )) {
+-    ZM\Error('Failed linking '.ZM_PATH_WEB.'/'.ZM_SKIN_PATH.'/js/jquery.min.js to '.$export_dir.'/jquery.min.js');
++    ZM\Error('Failed linking '.$jquery.' to '.$export_dir.'/jquery.min.js');
+   }
+   //if ( !symlink(ZM_PATH_WEB.'/'.ZM_SKIN_PATH.'/js/video.js', $export_dir.'/video.js') )
+     //Error("Failed linking video.js");
+diff --git a/web/skins/modern/views/js/events.js b/web/skins/modern/views/js/events.js
+index 9ba80f00f..11b4e79fa 100644
+--- a/web/skins/modern/views/js/events.js
++++ b/web/skins/modern/views/js/events.js
+@@ -590,7 +590,6 @@ function openEventsModal(modalName, eidsList) {
+         if (!data || !data.html) return;
+         const modalIdMap = {
+           eventdetail: 'eventDetailModal',
+-          export: 'exportModal',
+           download: 'downloadModal',
+           managetags: 'manageTagsModal'
+         };
+@@ -610,7 +609,7 @@ function openEventsModal(modalName, eidsList) {
+               formEl.submit();
+             });
+           }
+-        } else if (modalName === 'export' || modalName === 'download') {
++        } else if (modalName === 'download') {
+           const expBtn = modalEl.querySelector('#exportButton');
+           if (expBtn && typeof exportEvent === 'function') {
+             expBtn.addEventListener('click', exportEvent);
+@@ -980,7 +979,7 @@ function bindEventsHandlers() {
+ 
+   document.getElementById('btnExportEvents')?.addEventListener('click', () => {
+     const eidsList = getSelectedEventIds();
+-    if (eidsList.length) openEventsModal('export', eidsList);
++    if (eidsList.length) window.location.assign('?view=export&eids[]='+eidsList.join('&eids[]='));
+   });
+ 
+   document.getElementById('btnDownloadEvents')?.addEventListener('click', () => {
